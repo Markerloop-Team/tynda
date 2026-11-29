@@ -3,6 +3,15 @@
 # Unlike a build from source, this app carries uv and installs its speech engine by itself.
 #
 #   tools/make_dmg.sh
+#
+# On a Mac with an Apple "Developer ID Application" certificate the app and the image are signed with it,
+# sent to Apple's notary service and the ticket is stapled to the image, so that it opens on any Mac
+# without a warning. The notary service needs credentials saved once in the keychain:
+#
+#   xcrun notarytool store-credentials markerloop-notary --apple-id <Apple ID> --team-id <Team ID>
+#
+# (it asks for an app-specific password from account.apple.com). Another profile name: TYNDA_NOTARY_PROFILE.
+# Without the certificate the image is built as before, ad-hoc signed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,6 +46,32 @@ tiffutil -cathidpicheck "$WORK/bg.png" "$WORK/bg@2x.png" -out "$WORK/background.
 say_step "Packing $OUT"
 rm -f "$OUT"
 vendor/uv tool run --quiet dmgbuild@2.0.0 -s tools/dmg_settings.py -D app=Tynda.app -D background="$WORK/background.tiff" "Tynda" "$OUT"
+SIGN_ID="${TYNDA_SIGN_IDENTITY-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
+PROFILE="${TYNDA_NOTARY_PROFILE:-markerloop-notary}"
+if [[ -n "$SIGN_ID" && "$SIGN_ID" != "-" ]]; then
+  say_step "Signing the image as $SIGN_ID"
+  codesign --force --sign "$SIGN_ID" --timestamp "$OUT"
+  say_step "Apple's notary service (a few minutes)"
+  LOG="$WORK/notary.json"
+  xcrun notarytool submit "$OUT" --keychain-profile "$PROFILE" --wait --output-format json > "$LOG" || true
+  if ! grep -q '"status":"Accepted"' "$LOG"; then
+    cat "$LOG"; echo
+    ID="$(sed -n 's/.*"id":"\([^"]*\)".*/\1/p' "$LOG")"
+    [[ -n "$ID" ]] && xcrun notarytool log "$ID" --keychain-profile "$PROFILE" || true
+    echo "The notary service did not accept $OUT." >&2; exit 1
+  fi
+  xcrun stapler staple "$OUT"
+  say_step "Checking what a downloaded copy will meet"
+  xcrun stapler validate "$OUT"
+  spctl -a -vv -t open --context context:primary-signature "$OUT"
+  MNT="$(mktemp -d)"
+  hdiutil attach "$OUT" -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+  codesign --verify --deep --strict --verbose=2 "$MNT/Tynda.app"
+  spctl -a -vv "$MNT/Tynda.app"
+  hdiutil detach "$MNT" >/dev/null
+else
+  echo "No Developer ID certificate here: the image is not signed by Apple's rules and not notarized."
+fi
 rm -rf "$WORK" Tynda.app   # leave one copy on the Mac, or Spotlight and Launchpad show Tynda twice
 
 echo

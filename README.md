@@ -54,7 +54,7 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 ### Download
 
 1. Download **[Tynda-0.7.0.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.7.0/Tynda-0.7.0.dmg)** (20 MB), open it and drag Tynda into Applications.
-2. Open Tynda from Applications. It is not signed with an Apple Developer ID, so macOS refuses the first time: open System Settings → Privacy & Security and click **Open Anyway**.
+2. Open Tynda from Applications. It is signed with an Apple Developer ID and notarised by Apple, so macOS only asks once whether to open an app downloaded from the internet: click **Open**.
 3. Tynda installs its speech engine and downloads the model by itself — about 3 GB, a few minutes. The setup window shows how far it is.
 
 No git, Homebrew or Terminal needed. Everything Tynda installs goes into `~/Library/Application Support/Tynda`, and the model into `~/.cache/huggingface`.
@@ -82,7 +82,7 @@ Either way, a setup window opens and walks you through the rest, with a live che
 
 Then it gives you a text field to try your first dictation in. You can open this window again any time: Tynda icon in the menu bar → *Setup…*, or just open Tynda again from Applications.
 
-To update: Tynda shows a line in its menu when a new version is out — click it, and Tynda downloads the new version, replaces itself and starts again — or `git pull && ./install.sh`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/Markerloop-Team/tynda/releases). Because the app is not signed with an Apple Developer ID, macOS treats each new build as a new app and asks for the permissions again.
+To update: Tynda shows a line in its menu when a new version is out — click it, and Tynda downloads the new version, replaces itself and starts again — or `git pull && ./install.sh`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/Markerloop-Team/tynda/releases). The download is signed with an Apple Developer ID, so its permissions stay across updates; a build from source is not, and macOS asks for them again after each one.
 
 ## Uninstall
 
@@ -108,7 +108,7 @@ The only file Tynda writes is a diagnostics log, `~/Library/Logs/Tynda.log`. It 
 
 ## Known limits
 
-- Not signed or notarised: macOS wants a click on Open Anyway the first time, and permissions reset on every update.
+- A Tynda built from source is not signed with a Developer ID: macOS asks for its permissions again after every rebuild. The download keeps them.
 - The text is pasted through the clipboard (your clipboard is restored half a second later).
 - If the menu bar is full, macOS may hide the Tynda icon. Dictation still works; open Tynda again from Applications to get to the setup window.
 - Tested on macOS 26 only.

@@ -31,7 +31,22 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-# Ad-hoc signature: enough to run on this Mac. macOS treats every rebuild as a new app,
-# so permissions have to be granted again after each build.
-codesign --force --sign - --identifier app.tynda.mac "$APP"
+# With an Apple "Developer ID Application" certificate in the keychain (or its name in TYNDA_SIGN_IDENTITY)
+# the app is signed for distribution: hardened runtime, a secure timestamp and the one entitlement Tynda
+# needs under the hardened runtime, the microphone. macOS then sees every build as the same app and its
+# permissions stay. Without the certificate the signature is ad-hoc: enough to run on this Mac, but
+# permissions have to be granted again after each build.
+SIGN_ID="${TYNDA_SIGN_IDENTITY-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
+if [[ -n "$SIGN_ID" ]]; then
+  STAMP=(--timestamp)
+  [[ "$SIGN_ID" == "-" ]] && STAMP=()   # TYNDA_SIGN_IDENTITY=- rehearses the hardened build without a certificate
+  # uv is a program of its own inside the app; the notary service wants every program signed the same way.
+  if [[ -f "$APP/Contents/Resources/uv" ]]; then
+    codesign --force --sign "$SIGN_ID" --options runtime "${STAMP[@]}" --identifier app.tynda.mac.uv "$APP/Contents/Resources/uv"
+  fi
+  codesign --force --sign "$SIGN_ID" --options runtime "${STAMP[@]}" --entitlements Resources/Tynda.entitlements --identifier app.tynda.mac "$APP"
+  codesign --verify --deep --strict "$APP"
+else
+  codesign --force --sign - --identifier app.tynda.mac "$APP"
+fi
 echo "Built $PWD/$APP"

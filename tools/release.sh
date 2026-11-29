@@ -46,7 +46,7 @@ PRERELEASE=()
 [[ "$VERSION" == 0.* ]] && PRERELEASE=(--prerelease)
 gh release create "$TAG" "$DMG" --title "Tynda $VERSION" --notes "$NOTES
 
-**Install:** download \`Tynda-$VERSION.dmg\` below, open it and drag Tynda into Applications. The first time, macOS wants a click on Open Anyway in System Settings → Privacy & Security.
+**Install:** download \`Tynda-$VERSION.dmg\` below, open it and drag Tynda into Applications. It is signed with an Apple Developer ID and notarised by Apple.
 **From source:** \`git clone --branch $TAG https://github.com/Markerloop-Team/tynda.git && cd tynda && ./install.sh\`
 Needs a Mac with Apple silicon and macOS 14 or newer. More on [tynda.markerloop.com](https://tynda.markerloop.com)." --verify-tag "${PRERELEASE[@]}"
 echo "Released $TAG"

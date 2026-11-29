@@ -10,6 +10,10 @@ behaviour; the notes always say so.
 
 ### Changed
 
+- **The download is signed and notarised by Apple.** No more Open Anyway in System Settings: macOS opens
+  Tynda after its usual question about an app from the internet. Coming from an older version, macOS asks
+  for the microphone and Accessibility permissions once more, because the signature changed; from here on
+  they stay across updates.
 - **Languages mixed in one dictation come out right.** Until now the whole dictation was heard as one
   language: "раз, два, три, бір, екі, үш, one, two, three" came back with the Kazakh part as Russian-sounding
   noise. Tynda now cuts the dictation at pauses, tells the language of each piece among the ones you chose,

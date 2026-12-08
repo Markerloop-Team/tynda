@@ -754,7 +754,7 @@ static const double kModelBytes = 1.62e9;  // whisper-large-v3-turbo, to show ho
 // IslandOffer: the island as a button — Tynda's mark and a word ("Normalize") — that can be clicked.
 static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's own noise
 
-typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem };
+typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem, IslandNotice };
 
 static NSImage *WhiteMark(void);  // Tynda's mark in white; drawn further down, next to the menu-bar mark
 static const CGFloat kIslandH = 46, kIslandPad = 20, kIslandMarkW = 27, kIslandMarkH = 22.1;
@@ -765,9 +765,12 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
 @property(nonatomic, copy) NSString *message;
 @property(nonatomic, copy) void (^onClick)(void);
 @property(nonatomic, copy) NSString *symbol;  // the sign of a problem
+@property(nonatomic, copy) NSString *button;  // the word on the button of a notice
+@property(nonatomic, copy) void (^onHistory)(void);  // the click on the small clock at the right end
 @property(nonatomic, readonly) BOOL hovered;
 + (CGFloat)offerWidth:(NSString *)title;
 + (CGFloat)problemWidth:(NSString *)text;
++ (CGFloat)noticeWidth:(NSString *)text button:(NSString *)button;
 - (void)pushLevel:(float)level;
 - (void)resetLevels;
 @end
@@ -778,12 +781,45 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
     float _levels[ISLAND_BARS];
     NSUInteger _tick;
     NSTrackingArea *_area;
+    BOOL _overHistory;  // the pointer is on the clock
 }
 
 - (BOOL)isFlipped { return NO; }
 
+// While the island is a button it carries a small clock at its right end: the way to the list of what was dictated.
+static const CGFloat kIslandClock = 30, kIslandClockEdge = 8, kIslandButtonH = 28;
+static NSFont *IslandButtonFont(void) { return [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]; }
+
 + (CGFloat)offerWidth:(NSString *)title {
-    return kIslandPad + kIslandMarkW + 10 + ceil([title sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + kIslandPad + 4;
+    return kIslandPad + kIslandMarkW + 10 + ceil([title sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + 12 + kIslandClock + kIslandClockEdge;
+}
+
++ (CGFloat)buttonWidth:(NSString *)title {
+    return ceil([title sizeWithAttributes:@{NSFontAttributeName: IslandButtonFont()}].width) + 26;
+}
+
++ (CGFloat)noticeWidth:(NSString *)text button:(NSString *)button {
+    return kIslandPad + 20 + 10 + ceil([text sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + 14 + [self buttonWidth:button ?: @""] + 8 + kIslandClock + kIslandClockEdge;
+}
+
+- (BOOL)clickable { return self.mode == IslandOffer || self.mode == IslandNotice; }
+
+- (NSRect)clockRect {
+    NSRect b = self.bounds;
+    return NSMakeRect(NSMaxX(b) - kIslandClockEdge - kIslandClock, NSMidY(b) - kIslandClock / 2, kIslandClock, kIslandClock);
+}
+
+- (void)drawClock {
+    NSRect r = [self clockRect];
+    if (_hovered && _overHistory) {
+        [[NSColor colorWithWhite:1 alpha:0.18] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:r] fill];
+    }
+    NSImageSymbolConfiguration *conf = [[NSImageSymbolConfiguration configurationWithPointSize:14 weight:NSFontWeightRegular]
+        configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor colorWithWhite:1 alpha:_overHistory ? 1 : 0.6]]]];
+    NSImage *clock = [[NSImage imageWithSystemSymbolName:@"clock.arrow.circlepath" accessibilityDescription:nil] imageWithSymbolConfiguration:conf];
+    NSSize size = clock.size;
+    [clock drawInRect:NSMakeRect(NSMidX(r) - size.width / 2, NSMidY(r) - size.height / 2, size.width, size.height)];
 }
 
 + (CGFloat)problemWidth:(NSString *)text {
@@ -795,12 +831,21 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_area) [self removeTrackingArea:_area];
-    _area = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil];
+    _area = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect owner:self userInfo:nil];
     [self addTrackingArea:_area];
 }
-- (void)mouseEntered:(NSEvent *)event { _hovered = YES; self.needsDisplay = YES; }
-- (void)mouseExited:(NSEvent *)event { _hovered = NO; self.needsDisplay = YES; }
-- (void)mouseDown:(NSEvent *)event { if (self.mode == IslandOffer && self.onClick) self.onClick(); }
+- (void)pointerAt:(NSEvent *)event {
+    _overHistory = [self clickable] && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], [self clockRect]);
+    self.needsDisplay = YES;
+}
+- (void)mouseEntered:(NSEvent *)event { _hovered = YES; [self pointerAt:event]; }
+- (void)mouseMoved:(NSEvent *)event { [self pointerAt:event]; }
+- (void)mouseExited:(NSEvent *)event { _hovered = NO; _overHistory = NO; self.needsDisplay = YES; }
+- (void)mouseDown:(NSEvent *)event {
+    if (![self clickable]) return;
+    if (NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], [self clockRect])) { if (self.onHistory) self.onHistory(); }
+    else if (self.onClick) self.onClick();
+}
 
 - (void)resetLevels { memset(_levels, 0, sizeof(_levels)); }
 
@@ -834,13 +879,38 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
     [[NSColor colorWithWhite:0 alpha:0.62] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:b xRadius:b.size.height / 2 yRadius:b.size.height / 2] fill];
     if (self.mode == IslandOffer) {
-        if (_hovered) {
+        if (_hovered && !_overHistory) {
             [[NSColor colorWithWhite:1 alpha:0.14] setFill];
             [[NSBezierPath bezierPathWithRoundedRect:b xRadius:b.size.height / 2 yRadius:b.size.height / 2] fill];
         }
         [WhiteMark() drawInRect:NSMakeRect(pad, NSMidY(b) - kIslandMarkH / 2, kIslandMarkW, kIslandMarkH)];
         CGFloat x = pad + kIslandMarkW + 10;
-        [self drawText:self.message ?: @"" inRect:NSMakeRect(x, 0, b.size.width - x - pad + 6, b.size.height) alpha:1 align:NSTextAlignmentLeft];
+        [self drawText:self.message ?: @"" inRect:NSMakeRect(x, 0, NSMinX([self clockRect]) - x - 6, b.size.height) alpha:1 align:NSTextAlignmentLeft];
+        [self drawClock];
+        return;
+    }
+    if (self.mode == IslandNotice) {
+        // The text could not be typed where it was meant to go: an amber sign, the reason, and a button that
+        // puts the text on the clipboard. A click anywhere but the clock presses the button.
+        NSImageSymbolConfiguration *conf = [[NSImageSymbolConfiguration configurationWithPointSize:16 weight:NSFontWeightRegular]
+            configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor colorWithRed:1 green:0.72 blue:0.25 alpha:1]]]];
+        NSImage *sign = [[NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill" accessibilityDescription:nil] imageWithSymbolConfiguration:conf];
+        NSSize size = sign.size;
+        [sign drawInRect:NSMakeRect(pad + 10 - size.width / 2, NSMidY(b) - size.height / 2, size.width, size.height)];
+        NSString *title = self.button ?: @"";
+        CGFloat bw = [IslandView buttonWidth:title];
+        NSRect br = NSMakeRect(NSMinX([self clockRect]) - 8 - bw, NSMidY(b) - kIslandButtonH / 2, bw, kIslandButtonH);
+        CGFloat x = pad + 20 + 10;
+        [self drawText:self.message ?: @"" inRect:NSMakeRect(x, 0, NSMinX(br) - x - 8, b.size.height) alpha:1 align:NSTextAlignmentLeft];
+        NSBezierPath *capsule = [NSBezierPath bezierPathWithRoundedRect:br xRadius:kIslandButtonH / 2 yRadius:kIslandButtonH / 2];
+        [[NSColor colorWithWhite:1 alpha:(_hovered && !_overHistory) ? 0.30 : 0.16] setFill];
+        [capsule fill];
+        [[NSColor colorWithWhite:1 alpha:0.28] setStroke];
+        [capsule stroke];
+        NSDictionary *attrs = @{NSFontAttributeName: IslandButtonFont(), NSForegroundColorAttributeName: NSColor.whiteColor};
+        NSSize ts = [title sizeWithAttributes:attrs];
+        [title drawAtPoint:NSMakePoint(NSMidX(br) - ts.width / 2, NSMidY(br) - ts.height / 2) withAttributes:attrs];
+        [self drawClock];
         return;
     }
     if (self.mode == IslandProblem) {
@@ -927,7 +997,8 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
 @interface Island : NSObject
 - (void)show:(IslandMode)mode message:(NSString *)message levelSource:(float (^)(void))level;
 - (void)problem:(NSString *)text symbol:(NSString *)symbol;  // an amber sign, the words, and a short shake to catch the eye
-- (void)offer:(NSString *)title action:(void (^)(void))action;  // the island becomes a button, until it shows something else or hides
+- (void)offer:(NSString *)title action:(void (^)(void))action history:(void (^)(void))history;  // the island becomes a button, until it shows something else or hides
+- (void)notice:(NSString *)text button:(NSString *)button action:(void (^)(void))action history:(void (^)(void))history;  // an amber sign, the words and a button
 @property(nonatomic, readonly) BOOL hovered;  // the pointer is on the island
 - (void)hideAfter:(NSTimeInterval)delay;
 @property(nonatomic, readonly) BOOL visible;
@@ -939,6 +1010,7 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     NSTimer *_timer;
     float (^_level)(void);
     NSUInteger _generation;
+    NSString *_button;  // the word on the button of the notice being shown
 }
 
 - (BOOL)visible { return _panel.isVisible && _panel.alphaValue > 0; }
@@ -951,7 +1023,11 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     _view.symbol = symbol;
     _view.needsDisplay = YES;
     if (same) return;  // already saying it: do not shake again
-    // A short side-to-side shake, the way a login window says "no".
+    [self shake];
+}
+
+// A short side-to-side shake, the way a login window says "no".
+- (void)shake {
     NSUInteger gen = _generation;
     NSPanel *panel = _panel;
     CGFloat w = panel.frame.size.width;
@@ -970,15 +1046,27 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     [NSRunLoop.mainRunLoop addTimer:shake forMode:NSRunLoopCommonModes];
 }
 
-- (void)offer:(NSString *)title action:(void (^)(void))action {
+- (void)offer:(NSString *)title action:(void (^)(void))action history:(void (^)(void))history {
     [self show:IslandOffer message:title levelSource:nil];
     _view.onClick = action;
+    _view.onHistory = history;
+}
+
+- (void)notice:(NSString *)text button:(NSString *)button action:(void (^)(void))action history:(void (^)(void))history {
+    BOOL same = self.visible && _view.mode == IslandNotice && [_view.message isEqualToString:text];
+    _button = [button copy];
+    [self show:IslandNotice message:text levelSource:nil];
+    _view.button = button;
+    _view.onClick = action;
+    _view.onHistory = history;
+    _view.needsDisplay = YES;
+    if (!same) [self shake];
 }
 
 - (void)show:(IslandMode)mode message:(NSString *)message levelSource:(float (^)(void))level {
     _generation++;
     CGFloat h = kIslandH;
-    CGFloat w = mode == IslandLocked ? 440 : mode == IslandRecording ? 230 : mode == IslandMessage ? 340 : mode == IslandOffer ? [IslandView offerWidth:message ?: @""] : mode == IslandProblem ? [IslandView problemWidth:message ?: @""] : 124;
+    CGFloat w = mode == IslandLocked ? 440 : mode == IslandRecording ? 230 : mode == IslandMessage ? 340 : mode == IslandOffer ? [IslandView offerWidth:message ?: @""] : mode == IslandProblem ? [IslandView problemWidth:message ?: @""] : mode == IslandNotice ? [IslandView noticeWidth:message ?: @"" button:_button] : 124;
     // A fresh window for every appearance. One kept for days, across displays being plugged and unplugged,
     // was seen to stop appearing over another app's full-screen Space; a new one always does.
     if (_panel && !self.visible) { [_panel orderOut:nil]; _panel = nil; }
@@ -1006,7 +1094,8 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     _view.mode = mode;
     _view.message = message;
     _view.onClick = nil;
-    _panel.ignoresMouseEvents = mode != IslandOffer;  // only the button takes clicks; everything else lets them through
+    _view.onHistory = nil;
+    _panel.ignoresMouseEvents = mode != IslandOffer && mode != IslandNotice;  // only the buttons take clicks; everything else lets them through
     _level = [level copy];
 
     // Top centre of the screen the user is working on, right under the menu bar.
@@ -1786,6 +1875,242 @@ static const CGFloat kSetupW = 560, kSetupPad = 34, kRowH = 58, kRowGap = 8, kBu
 }
 @end
 
+#pragma mark - Where the text was meant to go
+
+// Recognising and tidying take seconds, and in those seconds the user may click somewhere else. Tynda
+// remembers the place the dictation was spoken into — the app, its window and the field with the cursor —
+// and types only if that place is still under the cursor. Otherwise the text would land in the wrong
+// field, or nowhere at all.
+static id AXCopy(AXUIElementRef element, CFStringRef attribute) {
+    CFTypeRef value = NULL;
+    if (AXUIElementCopyAttributeValue(element, attribute, &value) != kAXErrorSuccess) return nil;
+    return CFBridgingRelease(value);
+}
+
+@interface PasteTarget : NSObject
+@property(nonatomic) pid_t pid;
+@property(nonatomic, strong) id window, element;  // AXUIElementRef, or nil when the app does not tell
+@property(nonatomic, copy) NSString *role;
+@property(nonatomic) NSRect frame;
+@property(nonatomic) BOOL hasFrame;
++ (PasteTarget *)current;
+- (NSString *)changeTo:(PasteTarget *)now;  // nil while the place is the same; otherwise what changed, for the log
+@end
+
+@implementation PasteTarget
++ (PasteTarget *)current {
+    PasteTarget *t = [PasteTarget new];
+    t.pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    if (t.pid <= 0 || !AXIsProcessTrusted()) return t;
+    AXUIElementRef app = AXUIElementCreateApplication(t.pid);
+    AXUIElementSetMessagingTimeout(app, 0.25);  // an app that hangs must not hang Tynda
+    t.window = AXCopy(app, kAXFocusedWindowAttribute);
+    t.element = AXCopy(app, kAXFocusedUIElementAttribute);
+    CFRelease(app);
+    if (t.element) {
+        AXUIElementRef el = (__bridge AXUIElementRef)t.element;
+        id role = AXCopy(el, kAXRoleAttribute);
+        if ([role isKindOfClass:NSString.class]) t.role = role;
+        id pos = AXCopy(el, kAXPositionAttribute), size = AXCopy(el, kAXSizeAttribute);
+        CGPoint p; CGSize sz;
+        if (pos && size && AXValueGetValue((__bridge AXValueRef)pos, kAXValueTypeCGPoint, &p) && AXValueGetValue((__bridge AXValueRef)size, kAXValueTypeCGSize, &sz)) {
+            t.frame = NSMakeRect(p.x, p.y, sz.width, sz.height);
+            t.hasFrame = YES;
+        }
+    }
+    return t;
+}
+
+// Only what is known for sure counts as a change. An app that tells nothing about its windows and fields
+// (some do not) is judged by itself alone: same app, same place.
+- (NSString *)changeTo:(PasteTarget *)now {
+    if (now.pid != self.pid) return @"another app is in front";
+    if (self.window && now.window && !CFEqual((__bridge CFTypeRef)self.window, (__bridge CFTypeRef)now.window)) return @"another window has the keyboard";
+    // Fields are compared only when the dictation began in something known to take text. Apps built on a
+    // browser engine describe themselves lazily: the first question may be answered with the whole page and
+    // the next with the field, and that is not the user moving.
+    BOOL wasText = [@[@"AXTextField", @"AXTextArea", @"AXComboBox", @"AXSearchField"] containsObject:self.role ?: @""];
+    if (wasText && now.element && !CFEqual((__bridge CFTypeRef)self.element, (__bridge CFTypeRef)now.element)) {
+        // Web pages sometimes hand out a new object for the same field; the same kind of field in the same spot is the same field.
+        BOOL sameSpot = self.hasFrame && now.hasFrame && NSEqualRects(self.frame, now.frame) && self.role && [self.role isEqualToString:now.role];
+        if (!sameSpot) return @"the cursor is in another field";
+    }
+    return nil;
+}
+@end
+
+#pragma mark - What was dictated since Tynda was opened
+
+// The list lives in memory only: nothing is written to disk, and quitting Tynda forgets it. It is the net
+// under everything else — whatever happens to a dictation on its way into a field, the words are here.
+static const NSUInteger kHistoryMax = 50;
+
+@interface HistoryEntry : NSObject
+@property(nonatomic, strong) NSDate *at;
+@property(nonatomic, copy) NSString *text;
+@end
+@implementation HistoryEntry
+@end
+
+static NSMutableArray<HistoryEntry *> *History(void) {
+    static NSMutableArray *list;
+    if (!list) list = [NSMutableArray new];
+    return list;
+}
+
+static void CopyToClipboard(NSString *text) {
+    if (!text) return;
+    [NSPasteboard.generalPasteboard clearContents];
+    [NSPasteboard.generalPasteboard setString:text forType:NSPasteboardTypeString];
+}
+
+// A small dark panel under the island. It never takes the keyboard from the app being typed in: click
+// a dictation to copy it, then ⌘V goes straight where the cursor already is.
+@interface HistoryWindow : NSObject
+- (void)show;
+- (void)reload;
+@property(nonatomic, readonly) NSPanel *panel;
+@end
+
+static const CGFloat kHistoryW = 400, kHistoryH = 480, kHistoryPad = 16;
+
+@implementation HistoryWindow {
+    NSScrollView *_scroll;
+    HistoryEntry *_copied;  // the row that says "Copied" for a moment
+}
+
+- (void)build {
+    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, kHistoryW, kHistoryH)
+                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskNonactivatingPanel | NSWindowStyleMaskUtilityWindow
+                                          backing:NSBackingStoreBuffered
+                                            defer:NO];
+    _panel.titlebarAppearsTransparent = YES;
+    _panel.title = @"";
+    _panel.releasedWhenClosed = NO;
+    _panel.floatingPanel = YES;
+    _panel.becomesKeyOnlyIfNeeded = YES;
+    _panel.hidesOnDeactivate = NO;
+    _panel.movableByWindowBackground = YES;
+    _panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    _panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    _panel.opaque = NO;
+    _panel.backgroundColor = NSColor.clearColor;
+
+    NSRect frame = NSMakeRect(0, 0, kHistoryW, kHistoryH);
+    NSVisualEffectView *base = [[NSVisualEffectView alloc] initWithFrame:frame];
+    base.material = NSVisualEffectMaterialHUDWindow;
+    base.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    base.state = NSVisualEffectStateActive;
+    NSView *veil = [[NSView alloc] initWithFrame:frame];
+    veil.wantsLayer = YES;
+    veil.layer.backgroundColor = [NSColor colorWithWhite:0.04 alpha:0.42].CGColor;
+    [base addSubview:veil];
+    Flip *root = [[Flip alloc] initWithFrame:frame];
+    [base addSubview:root];
+
+    NSTextField *title = Lbl(L(@"Dictations", @"Диктовки"), 15, NSFontWeightSemibold, NSColor.whiteColor);
+    title.frame = NSMakeRect(kHistoryPad + 4, 30, kHistoryW - 2 * kHistoryPad, 20);
+    [root addSubview:title];
+    NSTextField *note = Lbl(L(@"Kept in memory until you quit Tynda, never on disk.", @"В памяти до выхода из Tynda, на диск не пишутся."), 11, NSFontWeightRegular, Wh(0.5));
+    note.frame = NSMakeRect(kHistoryPad + 4, 52, kHistoryW - 2 * kHistoryPad - 4, 15);
+    [root addSubview:note];
+
+    _scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 78, kHistoryW, kHistoryH - 78)];
+    _scroll.drawsBackground = NO;
+    _scroll.hasVerticalScroller = YES;
+    _scroll.scrollerStyle = NSScrollerStyleOverlay;
+    _scroll.automaticallyAdjustsContentInsets = NO;
+    [root addSubview:_scroll];
+    _panel.contentView = base;
+}
+
+- (NSString *)when:(NSDate *)date {
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.timeStyle = NSDateFormatterShortStyle;
+    f.dateStyle = [NSCalendar.currentCalendar isDateInToday:date] ? NSDateFormatterNoStyle : NSDateFormatterShortStyle;
+    return [f stringFromDate:date];
+}
+
+- (void)reload {
+    if (!_panel) return;
+    CGFloat w = kHistoryW - 2 * kHistoryPad, y = 2;
+    Flip *doc = [[Flip alloc] initWithFrame:NSMakeRect(0, 0, kHistoryW, 10)];
+    NSArray<HistoryEntry *> *list = [History() copy];
+    if (list.count == 0) {
+        NSTextField *empty = Lbl(L(@"Nothing dictated yet", @"Пока ничего не надиктовано"), 13, NSFontWeightRegular, Wh(0.45));
+        empty.alignment = NSTextAlignmentCenter;
+        empty.frame = NSMakeRect(kHistoryPad, 150, w, 18);
+        [doc addSubview:empty];
+        y = 200;
+    }
+    __weak HistoryWindow *weakSelf = self;
+    for (HistoryEntry *entry in list) {
+        NSTextField *text = WrapLbl(entry.text, 13, NSFontWeightRegular, Wh(0.92), 6);
+        CGFloat th = ceil([text.cell cellSizeForBounds:NSMakeRect(0, 0, w - 28, 2000)].height);
+        Card *row = MakeCard(NSMakeRect(kHistoryPad, y, w, 34 + th + 12), 12, Wh(0.06), Wh(0.10));
+        row.hoverFill = Wh(0.13);
+        row.toolTip = entry.text;
+        BOOL copied = entry == _copied;
+        NSTextField *when = Lbl([self when:entry.at], 11, NSFontWeightRegular, Wh(0.45));
+        when.frame = NSMakeRect(14, 11, 140, 15);
+        [row addSubview:when];
+        NSTextField *copy = Lbl(copied ? L(@"Copied — ⌘V", @"Скопировано — ⌘V") : L(@"Copy", @"Скопировать"), 11, NSFontWeightMedium, copied ? [NSColor colorWithSRGBRed:0.45 green:0.86 blue:0.55 alpha:1] : Wh(0.6));
+        copy.alignment = NSTextAlignmentRight;
+        copy.frame = NSMakeRect(w - 14 - 150, 11, 150, 15);
+        [row addSubview:copy];
+        text.frame = NSMakeRect(14, 34, w - 28, th);
+        [row addSubview:text];
+        row.onClick = ^{ [weakSelf copy:entry]; };
+        [doc addSubview:row];
+        y += row.frame.size.height + 8;
+    }
+    doc.frame = NSMakeRect(0, 0, kHistoryW, MAX(y + 8, _scroll.contentSize.height));
+    _scroll.documentView = doc;
+    [doc scrollPoint:NSZeroPoint];
+}
+
+- (void)copy:(HistoryEntry *)entry {
+    CopyToClipboard(entry.text);
+    _copied = entry;
+    [self reload];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self->_copied == entry) { self->_copied = nil; [self reload]; }
+    });
+}
+
+- (void)show {
+    BOOL fresh = !_panel;
+    if (fresh) [self build];
+    [self reload];
+    if (fresh || !_panel.isVisible) {
+        // Under the island: top centre of the screen the user is working on.
+        NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
+        NSRect vis = screen.visibleFrame;
+        [_panel setFrameOrigin:NSMakePoint(NSMidX(screen.frame) - kHistoryW / 2, NSMaxY(vis) - 10 - kIslandH - 10 - _panel.frame.size.height)];
+    }
+    [_panel orderFrontRegardless];
+}
+@end
+
+#pragma mark - Sounds
+
+// Two short system sounds, so that the user can look away while Claude is tidying: one when the text is in
+// its place, another when it could not be typed and waits in the island. Not while a new phrase is being
+// recorded — the microphone would hear it. Switch them off with: defaults write app.tynda.mac sounds -bool NO
+static void PlaySound(NSString *name) {
+    id wanted = [NSUserDefaults.standardUserDefaults objectForKey:@"sounds"];
+    if (wanted && ![wanted boolValue]) return;
+    static NSMutableDictionary<NSString *, NSSound *> *sounds;
+    if (!sounds) sounds = [NSMutableDictionary new];
+    NSSound *sound = sounds[name] ?: [NSSound soundNamed:name];
+    if (!sound) return;
+    sounds[name] = sound;
+    [sound stop];
+    [sound play];
+}
+static void PlayDone(void) { PlaySound(@"Glass"); }
+static void PlayNotTyped(void) { PlaySound(@"Funk"); }
+
 // The dictation key held = push-to-talk; a quick double tap = hands-free until the next press.
 typedef NS_ENUM(NSInteger, DictState) { DIdle, DHolding, DTapWait, DLocked };
 
@@ -1840,6 +2165,11 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     NSUInteger _wavCounter;
     NSString *_lastText;
     NSMenuItem *_copyLastItem;
+    HistoryWindow *_history;
+    HistoryEntry *_offerEntry;  // the line in the list that Normalize will rewrite
+    NSString *_noticeText;      // the text that could not be typed and waits in the island for its button
+    BOOL _noticeLive;
+    NSUInteger _noticeGen;
     NSMenuItem *_updateItem;
     NSURL *_updateURL;       // the release page, the way out when Tynda cannot update itself
     NSURL *_updateImage;     // the disk image of the newest release
@@ -1873,6 +2203,9 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     _copyLastItem.target = self;
     _copyLastItem.hidden = YES;
     [menu addItem:_copyLastItem];
+    NSMenuItem *historyItem = [[NSMenuItem alloc] initWithTitle:L(@"Dictations…", @"Диктовки…") action:@selector(showHistory) keyEquivalent:@""];
+    historyItem.target = self;
+    [menu addItem:historyItem];
     _accessItem = [[NSMenuItem alloc] initWithTitle:L(@"Setup…", @"Настройка…") action:@selector(showOnboarding) keyEquivalent:@""];
     _accessItem.target = self;
     [menu addItem:_accessItem];
@@ -2299,6 +2632,8 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
             }];
             _offerLive = NO;  // a new dictation: the button of the previous one goes away
             _offerGen++;
+            _noticeLive = NO;  // and so does a notice; its text stays in the list of dictations
+            _noticeGen++;
             _dState = DHolding;
             _fnDownT = t;
             _fnDownAt = [NSDate date];
@@ -2392,6 +2727,7 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 
 // What the island shows when no recording is running.
 - (void)islandToRest {
+    if (_noticeLive) { [self showNotice]; return; }  // a text still waits for its button: that comes before everything else
     if (_jobs > 0) [_island show:IslandTranscribing message:nil levelSource:nil];
     else [_island hideAfter:0];
 }
@@ -2444,6 +2780,8 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     NSURL *wav = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     NSTimeInterval duration = [_dictation stopAndWriteWAV:wav];
     NSDate *sentAt = [NSDate date];
+    // Where the cursor is now, as the last word is spoken: the text is meant for this place and no other.
+    PasteTarget *target = (automatic || DemoDictation()) ? nil : [PasteTarget current];
     _dState = DIdle;
     Log(@"dictation: recorded %.1fs, peak %.2f, loudest sample %.5f%@", duration, peak, rawPeak, automatic ? @" (auto-stop)" : @"");
     if (duration < 0.4 || peak < 0.05) {  // too short or nothing but silence
@@ -2469,6 +2807,7 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
         }
         self->_lastText = text;
         self->_copyLastItem.hidden = NO;
+        HistoryEntry *entry = DemoDictation() ? nil : [self remember:text];
         if (DemoDictation()) {
             [self demoFinish:text];
         } else if (automatic) {
@@ -2484,16 +2823,17 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
             TidyWithClaude(text, MyWords(), ^(NSString *tidy) {
                 self->_jobs--;
                 Log(@"dictation: Claude Code %@ in %.1fs", tidy ? [NSString stringWithFormat:@"gave %lu chars for %lu", (unsigned long)tidy.length, (unsigned long)text.length] : @"did not answer, typing the words as spoken", [[NSDate date] timeIntervalSinceDate:askedAt]);
-                if (tidy) self->_lastText = tidy;
-                [self paste:tidy ?: text];
+                if (tidy) { self->_lastText = tidy; entry.text = tidy; [self->_history reload]; }
+                if (![self type:tidy ?: text into:target]) return;
                 if (self->_dState != DIdle) return;
+                PlayDone();
                 if (tidy) [self islandToRest];
                 else [self islandSay:L(@"Claude did not answer — typed as spoken", @"Claude не ответил — вставил как сказано") for:2.5];
             });
             return;
         } else {
-            [self paste:text];
-            if (!recordingNow && [self offerNormalize:text]) return;
+            if (![self type:text into:target]) return;
+            if (!recordingNow && [self offerNormalize:text entry:entry]) return;
         }
         if (!recordingNow) [self islandToRest];
     }];
@@ -2504,16 +2844,17 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 // After a dictation is typed the island does not leave: it turns into a button, "Normalize". It goes
 // away when the user types or clicks elsewhere, starts a new dictation, or after ten seconds.
 // On a Mac without Claude Code there is no button at all: Tynda works as it always did. Switch the offer off with: defaults write app.tynda.mac normalizeOffer -bool NO
-- (BOOL)offerNormalize:(NSString *)text {
+- (BOOL)offerNormalize:(NSString *)text entry:(HistoryEntry *)entry {
     id wanted = [NSUserDefaults.standardUserDefaults objectForKey:@"normalizeOffer"];
     if (wanted && ![wanted boolValue]) return NO;
     if (!ClaudeReady()) return NO;
     _offerText = text;
+    _offerEntry = entry;
     _offerLive = YES;
     _offerDirty = NO;
     NSUInteger gen = ++_offerGen;
     __weak AppDelegate *weakSelf = self;
-    [_island offer:@"Normalize" action:^{ [weakSelf normalizeTyped]; }];
+    [_island offer:@"Normalize" action:^{ [weakSelf normalizeTyped]; } history:^{ [weakSelf showHistory]; }];
     [self expireOffer:gen after:10];
     return YES;
 }
@@ -2546,6 +2887,7 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 // so the tidy version goes to the clipboard instead.
 - (void)normalizeTyped {
     NSString *raw = _offerText;
+    HistoryEntry *entry = _offerEntry;
     if (!raw || !_offerLive) return;
     _offerLive = NO;
     _offerGen++;
@@ -2564,20 +2906,28 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
             return;
         }
         self->_lastText = tidy;
+        entry.text = tidy;
+        [self->_history reload];
         __block NSUInteger count = 1;  // the space typed after the text
         [raw enumerateSubstringsInRange:NSMakeRange(0, raw.length) options:NSStringEnumerationByComposedCharacterSequences | NSStringEnumerationSubstringNotRequired
                              usingBlock:^(NSString *sub, NSRange r, NSRange enclosing, BOOL *stop) { count++; }];
         if (self->_offerDirty || recordingNow || count > 4000) {
             Log(@"dictation: the place of the typed text is lost, the tidy text goes to the clipboard");
             [self copyLast];
-            if (!recordingNow) [self islandSay:L(@"Tidy text is on the clipboard — ⌘V", @"Готовый текст в буфере — ⌘V") for:4];
+            if (!recordingNow) {
+                PlayNotTyped();
+                [self islandSay:L(@"Tidy text is on the clipboard — ⌘V", @"Готовый текст в буфере — ⌘V") for:4];
+            }
             return;
         }
         [self selectBack:count];
         // The app has to work through the selection first: the paste follows after a pause that grows with the text.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.12 + count * 0.002) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [self paste:tidy];
-            if (self->_dState == DIdle) [self islandSay:L(@"Normalized", @"Нормализовано") for:1.0];
+            if (self->_dState == DIdle) {
+                PlayDone();
+                [self islandSay:L(@"Normalized", @"Нормализовано") for:1.0];
+            }
         });
     });
 }
@@ -2600,10 +2950,68 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     if (src) CFRelease(src);
 }
 
-- (void)copyLast {
-    if (!_lastText) return;
-    [NSPasteboard.generalPasteboard clearContents];
-    [NSPasteboard.generalPasteboard setString:_lastText forType:NSPasteboardTypeString];
+- (void)copyLast { CopyToClipboard(_lastText); }
+
+#pragma mark Never losing a dictation
+
+// Every recognised dictation goes into the list, newest first, before anything else is tried with it.
+- (HistoryEntry *)remember:(NSString *)text {
+    HistoryEntry *entry = [HistoryEntry new];
+    entry.at = [NSDate date];
+    entry.text = text;
+    [History() insertObject:entry atIndex:0];
+    while (History().count > kHistoryMax) [History() removeLastObject];
+    [_history reload];
+    return entry;
+}
+
+- (void)showHistory {
+    if (!_history) _history = [HistoryWindow new];
+    [_history show];
+}
+
+// Types the text — if the cursor is still where the dictation was spoken. If the user has gone elsewhere
+// meanwhile, nothing is typed into the wrong place: the island says so and offers to copy the text.
+- (BOOL)type:(NSString *)text into:(PasteTarget *)target {
+    NSString *change = target ? [target changeTo:[PasteTarget current]] : nil;
+    if (!change) {
+        [self paste:text];
+        return YES;
+    }
+    Log(@"dictation: not typed — %@", change);
+    if (_dState != DIdle) return NO;  // a new phrase is being recorded: the island is busy, the text waits in the list
+    _noticeText = text;
+    _noticeLive = YES;
+    NSUInteger gen = ++_noticeGen;
+    [self showNotice];
+    PlayNotTyped();
+    [self expireNotice:gen after:20];
+    return NO;
+}
+
+- (void)showNotice {
+    __weak AppDelegate *weakSelf = self;
+    [_island notice:L(@"The cursor moved — not typed", @"Курсор ушёл — текст не вставлен") button:L(@"Copy", @"Скопировать")
+             action:^{ [weakSelf copyNotice]; } history:^{ [weakSelf showHistory]; }];
+}
+
+// The notice waits twenty seconds, and longer while the pointer rests on it. Clicks and typing elsewhere do
+// not send it away: the user is elsewhere, that is the whole point.
+- (void)expireNotice:(NSUInteger)gen after:(NSTimeInterval)seconds {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (gen != self->_noticeGen || !self->_noticeLive) return;
+        if (self->_island.hovered) { [self expireNotice:gen after:1.5]; return; }
+        self->_noticeLive = NO;
+        if (self->_dState == DIdle) [self islandToRest];
+    });
+}
+
+- (void)copyNotice {
+    if (!_noticeLive) return;
+    _noticeLive = NO;
+    _noticeGen++;
+    CopyToClipboard(_noticeText);
+    if (_dState == DIdle) [self islandSay:L(@"Copied — ⌘V", @"Скопировано — ⌘V") for:1.6];
 }
 
 - (void)demoFinish:(NSString *)text {

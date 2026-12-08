@@ -6,6 +6,34 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-08
+
+### Added
+
+- **A dictation is never typed into the wrong place, and never lost.** Recognising and tidying take a few
+  seconds; if you click into another app, window or field meanwhile, Tynda no longer types there (or
+  nowhere at all). It remembers where the cursor was when you finished speaking, and if that place is no
+  longer under the cursor, the island says "The cursor moved — not typed" with a **Copy** button that puts
+  the text on the clipboard. The notice waits twenty seconds and does not go away when you click elsewhere.
+- **A list of what you dictated.** A small clock on the island (next to Normalize and on the notice) and
+  **Dictations…** in the menu open a panel with the last fifty dictations since Tynda was opened, newest
+  first. Click one to copy it; the panel does not take the keyboard from the app you are in, so ⌘V goes
+  straight where your cursor is. The list lives in memory only: nothing is written to disk, and quitting
+  Tynda forgets it.
+- **A sound when the work is done.** One sound when Claude has finished tidying and the text is in place,
+  another when the text could not be typed and waits in the island. A plain dictation without Normalize
+  stays silent. Switch the sounds off with `defaults write app.tynda.mac sounds -bool NO`.
+
+### Changed
+
+- "Nothing is saved" now reads precisely: nothing is saved to disk. Recent dictations are kept in memory
+  until Tynda quits.
+
+### Not tested yet
+
+- How apps built on a browser engine (Electron, Chrome) report the field with the cursor. If Tynda ever says
+  "The cursor moved" when it did not, `~/Library/Logs/Tynda.log` has the reason; please report it.
+
 ## [0.7.0] — 2026-11-26
 
 ### Changed
@@ -226,6 +254,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.8.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.7.0
 [0.6.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.6.2
 [0.6.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.6.1

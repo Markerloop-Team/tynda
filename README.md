@@ -27,13 +27,15 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 
 **Normalize.** If [Claude Code](https://claude.com/claude-code) is installed on your Mac, the island turns into a **Normalize** button after each dictation. Click it, and Claude turns your thinking aloud into the text you meant — applies your own spoken corrections ("no, scrap that"), drops the filler, follows what you say about the writing itself ("think how to put this better", "shorter") — and puts it in place of the raw text. It knows the names of your projects and people from what Claude Code already keeps about you, so they come out spelled the way you write them. It never answers or carries out what you dictated, and adds nothing you did not say. A switch in the setup window does this for every dictation without asking. Tynda holds no key and talks to no server itself: it runs the Claude Code you already have — installed on its own or the copy inside the Claude desktop app. That copy needs one sign-in: the setup window has a **Sign in** button that opens Terminal for it. Without Claude Code there is no button, and nothing changes.
 
+**A dictation is never lost.** Recognising and tidying take a few seconds, and you may click somewhere else meanwhile. Tynda types only where the cursor was when you finished speaking. If you have moved on, the island says so and offers a **Copy** button instead of typing into the wrong place. The small clock on the island, and **Dictations…** in the menu, open a list of what you dictated since Tynda was opened: click one to copy it. A sound tells you when Claude has finished tidying, and a different one when the text could not be typed (switch them off with `defaults write app.tynda.mac sounds -bool NO`).
+
 **The icon tells you where things stand.** The wave means ready, dots filling in mean the model is loading, an exclamation mark means the setup needs you.
 
 ## Nothing is saved, nothing leaves your Mac
 
 - Your voice is recognised on your Mac by [Whisper large-v3-turbo](https://huggingface.co/mlx-community/whisper-large-v3-turbo) running through Apple's [MLX](https://github.com/ml-explore/mlx). Once the model is downloaded, Tynda works with the network off. The one thing it asks the internet for by itself is the number of the newest release, once a day (the update itself is downloaded only when you click it); switch that off with `defaults write app.tynda.mac checkForUpdates -bool NO`.
 - The audio lives for a second in a temporary file and is deleted as soon as it becomes text.
-- The text is typed into your app and is not written anywhere else. There is no history.
+- The text is typed into your app and is never written to disk. The last fifty dictations stay in memory, so that you can copy one again, and are gone when you quit Tynda.
 - Your settings — the key, the languages and the *My words* list — stay in the app's preferences on your Mac.
 - No account, no telemetry, no server.
 - **The one exception is yours to make.** Normalize hands the text of a dictation — never the audio — to Claude Code on your Mac, which sends it to Anthropic like anything else you give Claude Code. Along with it go the notes Claude Code already keeps about you (your global instructions and the memory indexes of your three most recent projects), so that it can spell your names right. It happens only when you click Normalize, or for every dictation if you switch that on in the setup window. It is off until you do, and absent without Claude Code.
@@ -53,7 +55,7 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 
 ### Download
 
-1. Download **[Tynda-0.7.0.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.7.0/Tynda-0.7.0.dmg)** (20 MB), open it and drag Tynda into Applications.
+1. Download **[Tynda-0.8.0.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.0/Tynda-0.8.0.dmg)** (20 MB), open it and drag Tynda into Applications.
 2. Open Tynda from Applications. It is signed with an Apple Developer ID and notarised by Apple, so macOS only asks once whether to open an app downloaded from the internet: click **Open**.
 3. Tynda installs its speech engine and downloads the model by itself — about 3 GB, a few minutes. The setup window shows how far it is.
 

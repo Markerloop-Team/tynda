@@ -6,6 +6,18 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.8.2] — 2026-12-08
+
+### Security
+
+- **An update is taken only from the developer who signed your copy.** Until now Tynda checked that an
+  update matched the checksum GitHub publishes and that its signature was whole — but not whose signature
+  it was. Someone able to publish a release on GitHub could have handed out an app of their own. Tynda now
+  refuses an update that is not signed with the Apple Developer ID of the same team as the copy that is
+  running, and sends you to the release page instead. This protects copies from 0.8.2 on: the update *to*
+  0.8.2 is still checked the old way. A build from source has no developer to compare with and checks,
+  as before, that the signature is whole.
+
 ## [0.8.1] — 2026-12-08
 
 ### Changed
@@ -262,6 +274,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.8.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.2
 [0.8.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.1
 [0.8.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.7.0

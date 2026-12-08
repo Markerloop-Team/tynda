@@ -19,7 +19,7 @@ Free to use, open source, MIT. Pull requests are welcome — see [Contributing](
 - **Esc** throws it away.
 - **fn taken?** Pick another key in the setup window: Option, Control, the right Command or an F-key. Choose one you do not use for shortcuts.
 
-A small black island with a live waveform shows at the top of the screen while Tynda listens. That is the whole app: no window to keep open, no account, and the defaults work from the first sentence.
+A small black island with a live waveform shows at the bottom of the screen while Tynda listens. That is the whole app: no window to keep open, no account, and the defaults work from the first sentence.
 
 Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh (it comes from Kazakhstan, where people speak Kazakh more often than they type it). Add or remove languages in the setup window; it only ever considers the ones on your list, so a cough is not taken for a sentence in a language you do not speak. You can switch languages within one dictation: pause for half a second or more between them, and each part is written in its own language. A switch without a pause is heard as one language, and short Kazakh fragments in fast speech are often missed: the speech model knows Kazakh less well than Russian or English.
 
@@ -55,7 +55,7 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 
 ### Download
 
-1. Download **[Tynda-0.8.0.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.0/Tynda-0.8.0.dmg)** (20 MB), open it and drag Tynda into Applications.
+1. Download **[Tynda-0.8.1.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.1/Tynda-0.8.1.dmg)** (20 MB), open it and drag Tynda into Applications.
 2. Open Tynda from Applications. It is signed with an Apple Developer ID and notarised by Apple, so macOS only asks once whether to open an app downloaded from the internet: click **Open**.
 3. Tynda installs its speech engine and downloads the model by itself — about 3 GB, a few minutes. The setup window shows how far it is.
 

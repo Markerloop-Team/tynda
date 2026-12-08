@@ -757,6 +757,9 @@ static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's o
 typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem, IslandNotice };
 
 static NSImage *WhiteMark(void);  // Tynda's mark in white; drawn further down, next to the menu-bar mark
+// The island sits at the bottom centre of the screen, a little above the edge (or the Dock): at the top it was
+// easy to miss. kIslandLift is the gap under it.
+static const CGFloat kIslandLift = 64;
 static const CGFloat kIslandH = 46, kIslandPad = 20, kIslandMarkW = 27, kIslandMarkH = 22.1;
 static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFontWeightRegular]; }
 
@@ -1098,10 +1101,10 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     _panel.ignoresMouseEvents = mode != IslandOffer && mode != IslandNotice;  // only the buttons take clicks; everything else lets them through
     _level = [level copy];
 
-    // Top centre of the screen the user is working on, right under the menu bar.
+    // Bottom centre of the screen the user is working on, lifted a little above the edge or the Dock.
     NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
     NSRect vis = screen.visibleFrame;
-    NSRect frame = NSMakeRect(NSMidX(screen.frame) - w / 2, NSMaxY(vis) - h - 10, w, h);
+    NSRect frame = NSMakeRect(NSMidX(screen.frame) - w / 2, NSMinY(vis) + kIslandLift, w, h);
     if (wasVisible) {
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
             ctx.duration = 0.18;
@@ -1964,7 +1967,7 @@ static void CopyToClipboard(NSString *text) {
     [NSPasteboard.generalPasteboard setString:text forType:NSPasteboardTypeString];
 }
 
-// A small dark panel under the island. It never takes the keyboard from the app being typed in: click
+// A small dark panel above the island. It never takes the keyboard from the app being typed in: click
 // a dictation to copy it, then ⌘V goes straight where the cursor already is.
 @interface HistoryWindow : NSObject
 - (void)show;
@@ -2083,10 +2086,10 @@ static const CGFloat kHistoryW = 400, kHistoryH = 480, kHistoryPad = 16;
     if (fresh) [self build];
     [self reload];
     if (fresh || !_panel.isVisible) {
-        // Under the island: top centre of the screen the user is working on.
+        // Right above the island: bottom centre of the screen the user is working on.
         NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
         NSRect vis = screen.visibleFrame;
-        [_panel setFrameOrigin:NSMakePoint(NSMidX(screen.frame) - kHistoryW / 2, NSMaxY(vis) - 10 - kIslandH - 10 - _panel.frame.size.height)];
+        [_panel setFrameOrigin:NSMakePoint(NSMidX(screen.frame) - kHistoryW / 2, NSMinY(vis) + kIslandLift + kIslandH + 10)];
     }
     [_panel orderFrontRegardless];
 }

@@ -6,6 +6,14 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-12-08
+
+### Changed
+
+- **The island moved to the bottom of the screen.** At the top, under the menu bar, it was easy to miss.
+  It now sits at the bottom centre, a little above the edge or the Dock; the list of dictations opens
+  right above it.
+
 ## [0.8.0] — 2026-12-08
 
 ### Added
@@ -254,6 +262,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.8.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.1
 [0.8.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.7.0
 [0.6.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.6.2

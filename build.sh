@@ -7,7 +7,7 @@ VERSION="$(cat VERSION)"   # the one place the version lives
 rm -rf Tynda.app   # start clean, so nothing from an older build rides along
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 clang -fobjc-arc -O2 -Wall -mmacosx-version-min=14.0 \
-  -framework Cocoa -framework Carbon -framework ApplicationServices -framework AVFoundation -framework ServiceManagement -framework QuartzCore \
+  -framework Cocoa -framework Carbon -framework ApplicationServices -framework AVFoundation -framework ServiceManagement -framework QuartzCore -framework Security \
   Sources/main.m -o "$APP/Contents/MacOS/Tynda"
 cp dictate_server.py setup_engine.sh engine-requirements.txt Resources/AppIcon.icns "$APP/Contents/Resources/"
 # The downloadable build carries uv, so that the app can install its speech engine without Homebrew.

@@ -55,7 +55,7 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 
 ### Download
 
-1. Download **[Tynda-0.8.1.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.1/Tynda-0.8.1.dmg)** (20 MB), open it and drag Tynda into Applications.
+1. Download **[Tynda-0.8.2.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.2/Tynda-0.8.2.dmg)** (20 MB), open it and drag Tynda into Applications.
 2. Open Tynda from Applications. It is signed with an Apple Developer ID and notarised by Apple, so macOS only asks once whether to open an app downloaded from the internet: click **Open**.
 3. Tynda installs its speech engine and downloads the model by itself — about 3 GB, a few minutes. The setup window shows how far it is.
 
@@ -84,7 +84,7 @@ Either way, a setup window opens and walks you through the rest, with a live che
 
 Then it gives you a text field to try your first dictation in. You can open this window again any time: Tynda icon in the menu bar → *Setup…*, or just open Tynda again from Applications.
 
-To update: Tynda shows a line in its menu when a new version is out — click it, and Tynda downloads the new version, replaces itself and starts again — or `git pull && ./install.sh`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/Markerloop-Team/tynda/releases). The download is signed with an Apple Developer ID, so its permissions stay across updates; a build from source is not, and macOS asks for them again after each one.
+To update: Tynda shows a line in its menu when a new version is out — click it, and Tynda downloads the new version, checks that it is signed by the same developer as the copy you run, replaces itself and starts again — or `git pull && ./install.sh`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md) and on the [releases page](https://github.com/Markerloop-Team/tynda/releases). The download is signed with an Apple Developer ID, so its permissions stay across updates; a build from source is not, and macOS asks for them again after each one.
 
 ## Uninstall
 

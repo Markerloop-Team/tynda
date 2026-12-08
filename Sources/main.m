@@ -2312,8 +2312,43 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     }] resume];
 }
 
+// The Apple developer team that signed the app that is running now, or nil for a build from source
+// (signed ad hoc, by nobody in particular).
+static NSString *OwnTeam(void) {
+    SecCodeRef me = NULL;
+    SecStaticCodeRef code = NULL;
+    CFDictionaryRef info = NULL;
+    NSString *team = nil;
+    if (SecCodeCopySelf(kSecCSDefaultFlags, &me) == errSecSuccess && SecCodeCopyStaticCode(me, kSecCSDefaultFlags, &code) == errSecSuccess
+        && SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess) {
+        id value = ((__bridge NSDictionary *)info)[(__bridge NSString *)kSecCodeInfoTeamIdentifier];
+        if ([value isKindOfClass:NSString.class] && [value length]) team = [value copy];
+    }
+    if (info) CFRelease(info);
+    if (code) CFRelease(code);
+    if (me) CFRelease(me);
+    return team;
+}
+
+// An update comes from GitHub, and so does its checksum: whoever can publish a release there can publish
+// both. What they cannot do is sign as the developer who signed this copy. So a Tynda signed with an Apple
+// Developer ID takes an update only if it is signed with a Developer ID of the same team; anything else —
+// another developer, an ad-hoc signature, a broken one — is refused. A build from source has no team to
+// compare with and checks only that the signature is whole. Returns what is wrong, or nil.
+static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
+    if (!team) return RunTool(@"/usr/bin/codesign", @[@"--verify", @"--deep", @"--strict", app]) == 0 ? nil : @"the new app is damaged";
+    for (NSUInteger i = 0; i < team.length; i++)
+        if (![NSCharacterSet.alphanumericCharacterSet characterIsMember:[team characterAtIndex:i]]) return @"this app's own signature could not be read";
+    // Apple's own wording for "Developer ID of this team": issued by Apple, the Developer ID marks on the
+    // certificates, and the team in the certificate itself.
+    NSString *requirement = [NSString stringWithFormat:@"-R=identifier \"app.tynda.mac\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+                                                       @" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"%@\"", team];
+    if (RunTool(@"/usr/bin/codesign", @[@"--verify", @"--deep", @"--strict", requirement, app]) != 0) return @"the new app is not signed by the developer of this one";
+    return nil;
+}
+
 // Unpacks the downloaded disk image next to the running app and checks that what came out is
-// the Tynda that was promised. Returns what went wrong, or nil.
+// the Tynda that was promised, signed by the same developer. Returns what went wrong, or nil.
 - (NSString *)stageUpdateFrom:(NSString *)download version:(NSString *)version digest:(NSString *)digest at:(NSString *)staged {
     NSFileManager *fm = NSFileManager.defaultManager;
     if (digest && ![SHA256OfFile(download) isEqual:digest]) return @"the download does not match the checksum of the release";
@@ -2333,8 +2368,7 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     if (problem) return problem;
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[staged stringByAppendingPathComponent:@"Contents/Info.plist"]];
     if (![info[@"CFBundleIdentifier"] isEqual:@"app.tynda.mac"] || ![info[@"CFBundleShortVersionString"] isEqual:version]) return @"the disk image holds something other than the promised Tynda";
-    if (RunTool(@"/usr/bin/codesign", @[@"--verify", @"--deep", @"--strict", staged]) != 0) return @"the new app is damaged";
-    return nil;
+    return UpdateSignatureProblem(staged, OwnTeam());
 }
 
 // The swap needs this app gone, so a small script outlives it: waits for the exit, moves the old

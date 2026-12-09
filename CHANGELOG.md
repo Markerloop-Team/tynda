@@ -6,6 +6,22 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.8.3] — 2026-12-09
+
+### Fixed
+
+- **Without Claude Code there was no quick way back to a dictation.** After typing, the island simply left,
+  and if the text had landed nowhere — the cursor was in no field — the only way to it was the menu. The
+  island now stays for six seconds as a **Copy** button with the clock next to it. With Claude Code the
+  island becomes Normalize, as before. Switch the Copy button off with
+  `defaults write app.tynda.mac copyOffer -bool NO`.
+
+### Changed
+
+- **Signing in to Claude Code no longer opens Terminal.** The **Sign in** and **Install** buttons in the
+  setup window work in the background: the sign-in page opens in your browser, the setup window says what
+  it is waiting for, and a **Cancel** button stops it.
+
 ## [0.8.2] — 2026-12-08
 
 ### Security
@@ -274,6 +290,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.8.3]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.3
 [0.8.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.2
 [0.8.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.1
 [0.8.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.0

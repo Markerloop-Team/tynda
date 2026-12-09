@@ -23,6 +23,7 @@ import mlx_whisper  # noqa: E402
 import numpy as np  # noqa: E402
 from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim  # noqa: E402
 from mlx_whisper.transcribe import ModelHolder  # noqa: E402
+from mlx_whisper.load_models import load_model  # noqa: E402
 
 MODEL = os.environ.get("TYNDA_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
 # The exact version of the model that setup_engine.sh downloads. Loading it by its folder keeps the engine
@@ -36,6 +37,24 @@ if "TYNDA_WHISPER_MODEL" not in os.environ:
     except Exception:
         pass
 RATE = 16000
+
+# An optional second model that knows Kazakh much better (the same model, taught further on Kazakh speech;
+# kazakh_model.py fetches it when the user asks for it in the setup window). It reads only the Kazakh
+# parts of a phrase: it is worse than the main model at every other language. It also writes everything
+# in small letters with no punctuation, which is what tidy_kazakh() is for.
+KK_MODEL = os.environ.get("TYNDA_KK_MODEL", "")
+if not os.path.isfile(os.path.join(KK_MODEL, "weights.safetensors")):
+    KK_MODEL = ""
+LOADED = {}
+
+
+def use(path):
+    """Makes `path` the model mlx-whisper works with. It keeps one model and would load it again on
+    every change; both stay in memory here, so going from Russian to Kazakh costs nothing."""
+    if path not in LOADED:
+        LOADED[path] = load_model(path, dtype=mx.float16)
+    ModelHolder.model, ModelHolder.model_path = LOADED[path], path
+    return LOADED[path]
 
 # The languages to listen for, chosen in the setup window. Left to itself the model sometimes takes a
 # cough or a short word for a sentence in a language nobody in the room speaks; a short list stops that.
@@ -106,7 +125,7 @@ def read_wav(path):
 
 def spoken_languages(clips):
     """The language of each clip, among the chosen ones. One pass of the model for all of them."""
-    model = ModelHolder.get_model(MODEL, mx.float16)
+    model = use(MODEL)  # the main model tells the languages apart
     mels = [pad_or_trim(log_mel_spectrogram(c, n_mels=model.dims.n_mels, padding=N_SAMPLES), N_FRAMES, axis=-2)
             for c in clips]
     _, probs = model.detect_language(mx.stack(mels).astype(mx.float16))
@@ -132,7 +151,11 @@ def run(audio, language, before=""):
     across the seam; the language itself is fixed by `language`, so a Russian tail doesn't turn a
     Kazakh piece Russian."""
     lead_in = " ".join(part for part in (GLOSSARY, STYLE.get(language), before[-120:]) if part) or None
-    return mlx_whisper.transcribe(audio, path_or_hf_repo=MODEL, language=language,
+    model = KK_MODEL if language == "kk" and KK_MODEL else MODEL
+    use(model)
+    if model == KK_MODEL:
+        lead_in = None  # it was taught on bare speech: shown Russian text first, it answers with nothing at all
+    return mlx_whisper.transcribe(audio, path_or_hf_repo=model, language=language,
                                   initial_prompt=lead_in,
                                   condition_on_previous_text=True, verbose=None)
 
@@ -198,6 +221,14 @@ def clean(r):
     return "" if all(w in {"you", "thank", "thanks", "bye"} for w in words) else text
 
 
+def tidy_kazakh(text):
+    """The Kazakh model's text as a sentence: a capital letter first and a full stop last."""
+    if not text:
+        return text
+    text = text[:1].upper() + text[1:]
+    return text if text.endswith((".", "!", "?", "…", ":", ",")) else text + "."
+
+
 def transcribe(path):
     audio = read_wav(path)
     if len(audio) == 0 or float(np.abs(audio).max()) < 0.003:  # digital silence
@@ -209,6 +240,8 @@ def transcribe(path):
     text = ""
     for lang, part in runs:  # "раз, два, три, бір, екі, үш, one, two, three": each language read as itself
         piece = clean(run(part, lang, text))
+        if lang == "kk" and KK_MODEL:
+            piece = tidy_kazakh(piece)
         if text.endswith((".", "!", "?")):
             piece = piece[:1].upper() + piece[1:]
         text = (text + " " + piece).strip()
@@ -229,6 +262,11 @@ def quit_with_parent():
 
 quit_with_parent()
 run(np.zeros(RATE, dtype=np.float32), "en")  # load the model before the first real phrase
+if KK_MODEL:
+    try:
+        use(KK_MODEL)
+    except Exception:  # a broken download must not take dictation down with it
+        KK_MODEL = ""
 send({"ready": True})
 
 for line in sys.stdin:

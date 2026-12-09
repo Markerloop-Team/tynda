@@ -26,7 +26,7 @@ jobs:
           zsh -n tools/release.sh
           zsh -n tools/make_dmg.sh
           zsh -n setup_engine.sh
-          python3 -m py_compile dictate_server.py
+          python3 -m py_compile dictate_server.py kazakh_model.py
           test -s engine-requirements.txt
           ! grep -E '^[A-Za-z0-9_.-]+==' engine-requirements.txt | grep -v ' \\$' | grep -v ';' || { echo "a package without checksums"; exit 1; }
 
@@ -37,6 +37,7 @@ jobs:
         run: |
           test -x Tynda.app/Contents/MacOS/Tynda
           test -f Tynda.app/Contents/Resources/dictate_server.py
+          test -f Tynda.app/Contents/Resources/kazakh_model.py
           test -x Tynda.app/Contents/Resources/setup_engine.sh
           test -f Tynda.app/Contents/Resources/AppIcon.icns
           built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Tynda.app/Contents/Info.plist)"

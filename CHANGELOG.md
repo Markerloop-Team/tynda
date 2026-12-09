@@ -6,7 +6,7 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
-## [0.9.1] — 2026-12-10
+## [0.9.1] — 2026-12-09
 
 ### Fixed
 

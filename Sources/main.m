@@ -894,7 +894,8 @@ static const double kModelBytes = 1.62e9;  // whisper-large-v3-turbo, to show ho
 
 // IslandOffer: the island as a button — Tynda's mark and a word ("Normalize") — that can be clicked.
 
-typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem, IslandNotice };
+// IslandTidying: Claude Code is working on the text — a small burst of rays in Claude's colour, turning, and a word.
+typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem, IslandNotice, IslandTidying };
 
 static NSImage *WhiteMark(void);  // Tynda's mark in white; drawn further down, next to the menu-bar mark
 // The island sits at the bottom centre of the screen, a little above the edge (or the Dock): at the top it was
@@ -911,6 +912,9 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
 @property(nonatomic, copy) NSString *button;  // the word on the button of a notice
 @property(nonatomic, copy) void (^onHistory)(void);  // the click on the small clock at the right end
 @property(nonatomic, readonly) BOOL hovered;
+@property(nonatomic) NSInteger behind;  // earlier dictations still on their way to text, while this one is shown
++ (CGFloat)messageWidth:(NSString *)text;
++ (CGFloat)tidyingWidth:(NSString *)text;
 + (CGFloat)offerWidth:(NSString *)title;
 + (CGFloat)problemWidth:(NSString *)text;
 + (CGFloat)noticeWidth:(NSString *)text button:(NSString *)button;
@@ -932,6 +936,42 @@ static NSFont *IslandFont(void) { return [NSFont systemFontOfSize:14 weight:NSFo
 // While the island is a button it carries a small clock at its right end: the way to the list of what was dictated.
 static const CGFloat kIslandClock = 30, kIslandClockEdge = 8, kIslandButtonH = 28;
 static NSFont *IslandButtonFont(void) { return [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]; }
+
+// The island is as wide as what it says.
+static const CGFloat kIslandBurst = 18, kIslandBehindW = 30;
++ (CGFloat)messageWidth:(NSString *)text {
+    return kIslandPad + ceil([text sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + kIslandPad;
+}
++ (CGFloat)tidyingWidth:(NSString *)text {
+    return kIslandPad - 2 + kIslandBurst + 9 + ceil([text sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + kIslandPad;
+}
+
+// "+1" at the right end: one more dictation, spoken before this one, is still being worked on. Nothing is dropped.
+- (void)drawBehindAt:(CGFloat)right {
+    if (self.behind <= 0) return;
+    NSRect b = self.bounds;
+    NSString *text = [NSString stringWithFormat:@"+%ld", (long)self.behind];
+    NSDictionary *attrs = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium],
+                            NSForegroundColorAttributeName: [NSColor colorWithWhite:1 alpha:0.6]};
+    NSSize size = [text sizeWithAttributes:attrs];
+    [text drawAtPoint:NSMakePoint(right - size.width, NSMidY(b) - size.height / 2) withAttributes:attrs];
+}
+
+// Claude at work: twelve rays around a centre, long and short in turn, a wave of length running round them.
+- (void)drawBurstAt:(NSPoint)c {
+    [[NSColor colorWithRed:0.85 green:0.47 blue:0.34 alpha:1] setStroke];
+    for (int i = 0; i < 12; i++) {
+        double angle = i * M_PI / 6;
+        double wave = 0.5 + 0.5 * sin(_tick / 30.0 * 2 * M_PI * 0.9 - angle);
+        CGFloat outer = kIslandBurst / 2 * ((i % 2 ? 0.62 : 0.80) + 0.20 * wave), inner = 1.6;
+        NSBezierPath *ray = [NSBezierPath bezierPath];
+        [ray moveToPoint:NSMakePoint(c.x + cos(angle) * inner, c.y + sin(angle) * inner)];
+        [ray lineToPoint:NSMakePoint(c.x + cos(angle) * outer, c.y + sin(angle) * outer)];
+        ray.lineWidth = 1.9;
+        ray.lineCapStyle = NSLineCapStyleRound;
+        [ray stroke];
+    }
+}
 
 + (CGFloat)offerWidth:(NSString *)title {
     return kIslandPad + kIslandMarkW + 10 + ceil([title sizeWithAttributes:@{NSFontAttributeName: IslandFont()}].width) + 12 + kIslandClock + kIslandClockEdge;
@@ -1071,9 +1111,17 @@ static NSFont *IslandButtonFont(void) { return [NSFont systemFontOfSize:13 weigh
         [self drawText:self.message ?: @"" inRect:NSInsetRect(b, pad, 0) alpha:0.85 align:NSTextAlignmentCenter];
         return;
     }
+    if (self.mode == IslandTidying) {
+        [self drawBurstAt:NSMakePoint(pad - 2 + kIslandBurst / 2, NSMidY(b))];
+        CGFloat x = pad - 2 + kIslandBurst + 9;
+        [self drawText:self.message ?: @"" inRect:NSMakeRect(x, 0, b.size.width - x - pad + 4 - (self.behind > 0 ? kIslandBehindW : 0), b.size.height) alpha:0.9 align:NSTextAlignmentLeft];
+        [self drawBehindAt:b.size.width - pad + 2];
+        return;
+    }
     if (self.mode == IslandTranscribing) {
         // Three dots breathing in turn.
-        CGFloat cx = NSMidX(b), cy = NSMidY(b);
+        CGFloat cx = NSMidX(b) - (self.behind > 0 ? kIslandBehindW / 2 : 0), cy = NSMidY(b);
+        [self drawBehindAt:b.size.width - pad + 2];
         for (int i = 0; i < 3; i++) {
             double phase = fmod(_tick / 30.0 * 1.6 - i * 0.18, 1.0);
             if (phase < 0) phase += 1;
@@ -1090,6 +1138,10 @@ static NSFont *IslandButtonFont(void) { return [NSFont systemFontOfSize:13 weigh
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(pad, NSMidY(b) - 5, 10, 10)] fill];
 
     CGFloat left = pad + 10 + 12, right = b.size.width - pad;
+    if (self.behind > 0) {
+        [self drawBehindAt:right + 4];
+        right -= kIslandBehindW;
+    }
     if (self.mode == IslandLocked) {
         CGFloat hintW = 215;
         [self drawText:[NSString stringWithFormat:L(@"%@ — stop · esc — cancel", @"%@ — стоп · esc — отмена"), HotkeyName()] inRect:NSMakeRect(right - hintW, 0, hintW, b.size.height) alpha:0.55 align:NSTextAlignmentRight];
@@ -1143,6 +1195,7 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
 - (void)offer:(NSString *)title action:(void (^)(void))action history:(void (^)(void))history;  // the island becomes a button, until it shows something else or hides
 - (void)notice:(NSString *)text button:(NSString *)button action:(void (^)(void))action history:(void (^)(void))history;  // an amber sign, the words and a button
 @property(nonatomic, readonly) BOOL hovered;  // the pointer is on the island
+@property(nonatomic) NSInteger behind;  // earlier dictations still in work: the island shows "+N" next to what it is doing now
 - (void)hideAfter:(NSTimeInterval)delay;
 @property(nonatomic, readonly) BOOL visible;
 @end
@@ -1176,7 +1229,7 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     CGFloat w = panel.frame.size.width;
     NSDate *began = [NSDate date];
     NSTimer *shake = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *t) {
-        NSTimeInterval at = -began.timeIntervalSinceNow - 0.16;  // let the island arrive first
+        NSTimeInterval at = -began.timeIntervalSinceNow - 0.24;  // let the island arrive first
         if (gen != self->_generation || at > 0.5) {
             if (gen == self->_generation) [panel setFrameOrigin:NSMakePoint(NSMidX(panel.screen.frame) - w / 2, panel.frame.origin.y)];
             [t invalidate];
@@ -1209,7 +1262,11 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
 - (void)show:(IslandMode)mode message:(NSString *)message levelSource:(float (^)(void))level {
     _generation++;
     CGFloat h = kIslandH;
-    CGFloat w = mode == IslandLocked ? 440 : mode == IslandRecording ? 230 : mode == IslandMessage ? 340 : mode == IslandOffer ? [IslandView offerWidth:message ?: @""] : mode == IslandProblem ? [IslandView problemWidth:message ?: @""] : mode == IslandNotice ? [IslandView noticeWidth:message ?: @"" button:_button] : 124;
+    BOOL waiting = mode == IslandRecording || mode == IslandLocked || mode == IslandTranscribing || mode == IslandTidying;
+    NSInteger behind = waiting ? self.behind : 0;
+    CGFloat more = behind > 0 ? kIslandBehindW : 0;
+    CGFloat w = mode == IslandLocked ? 440 + more : mode == IslandRecording ? 230 + more : mode == IslandMessage ? [IslandView messageWidth:message ?: @""]
+              : mode == IslandTidying ? [IslandView tidyingWidth:message ?: @""] + more : mode == IslandOffer ? [IslandView offerWidth:message ?: @""] : mode == IslandProblem ? [IslandView problemWidth:message ?: @""] : mode == IslandNotice ? [IslandView noticeWidth:message ?: @"" button:_button] : 124 + more;
     // A fresh window for every appearance. One kept for days, across displays being plugged and unplugged,
     // was seen to stop appearing over another app's full-screen Space; a new one always does.
     if (_panel && !self.visible) { [_panel orderOut:nil]; _panel = nil; }
@@ -1233,8 +1290,10 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
         _panel.alphaValue = 0;
     }
     BOOL wasVisible = self.visible;
-    if (!wasVisible) [_view resetLevels];
+    BOOL changed = wasVisible && (_view.mode != mode || _view.behind != behind || ![_view.message ?: @"" isEqualToString:message ?: @""]);
+    if (!wasVisible || (_view.mode != IslandRecording && _view.mode != IslandLocked)) [_view resetLevels];  // a new recording starts with a flat wave
     _view.mode = mode;
+    _view.behind = behind;
     _view.message = message;
     _view.onClick = nil;
     _view.onHistory = nil;
@@ -1246,18 +1305,35 @@ static NSView *GlassPill(NSRect frame, NSView *content) {
     NSRect vis = screen.visibleFrame;
     NSRect frame = NSMakeRect(NSMidX(screen.frame) - w / 2, NSMinY(vis) + kIslandLift, w, h);
     if (wasVisible) {
+        // One island turning into the next thing it says: the pill glides to its new width while the old
+        // content dissolves into the new, instead of jumping.
+        if (changed) {
+            _view.wantsLayer = YES;
+            CATransition *fade = [CATransition animation];
+            fade.type = kCATransitionFade;
+            fade.duration = 0.22;
+            [_view.layer addAnimation:fade forKey:@"content"];
+        }
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-            ctx.duration = 0.18;
+            ctx.duration = 0.26;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
             [self->_panel.animator setFrame:frame display:YES];
         }];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.12;
+            self->_panel.animator.alphaValue = 1;
+        }];
     } else {
-        [_panel setFrame:frame display:YES];
+        // Arriving: it rises a few points into place as it fades in.
+        [_panel setFrame:NSOffsetRect(frame, 0, -10) display:YES];
         [_panel orderFrontRegardless];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.22;
+            ctx.timingFunction = [CAMediaTimingFunction functionWithControlPoints:0.2 :0.9 :0.3 :1.0];
+            [self->_panel.animator setFrame:frame display:YES];
+            self->_panel.animator.alphaValue = 1;
+        }];
     }
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
-        ctx.duration = 0.12;
-        self->_panel.animator.alphaValue = 1;
-    }];
     _view.needsDisplay = YES;
     if (!_timer) {
         _timer = [NSTimer timerWithTimeInterval:1.0 / 30 repeats:YES block:^(NSTimer *t) {
@@ -2347,7 +2423,14 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     NSTimer *_watchdog;
     NSDate *_recStartedAt;
     NSDate *_lastVoiceAt;
-    NSInteger _jobs;        // phrases being transcribed right now
+    NSInteger _jobs;        // dictations on their way to text: being recognised or with Claude Code
+    NSInteger _tidying;     // those of them that are with Claude Code
+    // Dictations are typed in the order they were spoken, whichever is ready first: a short second phrase
+    // must not land before a long first one.
+    NSUInteger _spoken, _typed;
+    NSMutableDictionary<NSNumber *, void (^)(void)> *_turns;
+    NSTimeInterval _nextTurnAt;  // not before the previous paste has gone through and the clipboard is put back
+    BOOL _turnPending;
     NSUInteger _wavCounter;
     NSString *_lastText;
     NSMenuItem *_copyLastItem;
@@ -2798,6 +2881,9 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
         if (!CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat)) report(type == kCGEventKeyDown);
         return NULL;
     }
+    // Tynda's own ⌘V, typing an earlier dictation while the next one is being spoken, is not the user
+    // pressing a key with the dictation key: taken for that, it cancelled the new recording.
+    if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kOwnEvent) return event;
     if (type == kCGEventKeyDown) {
         // The dictation key + another key is a normal shortcut (fn+arrows, ⌥+letter…), not dictation.
         DictState state = _dState;
@@ -2902,7 +2988,50 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
     });
 }
 
+// What a dictation does with its text, run when every dictation spoken before it has had its turn.
+// Each dictation calls this exactly once, also when it has nothing to type.
+- (void)inTurn:(NSUInteger)number do:(void (^)(void))block {
+    if (!_turns) _turns = [NSMutableDictionary new];
+    _turns[@(number)] = [block copy];
+    [self nextTurn];
+}
+
+- (void)nextTurn {
+    void (^next)(void);
+    while ((next = _turns[@(_typed + 1)])) {
+        // Two pastes in a row share one clipboard: the second waits until the first has landed, or the app
+        // would paste the second text twice.
+        NSTimeInterval wait = _nextTurnAt - NSDate.timeIntervalSinceReferenceDate;
+        if (wait > 0) {
+            if (_turnPending) return;
+            _turnPending = YES;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                self->_turnPending = NO;
+                [self nextTurn];
+            });
+            return;
+        }
+        _turns[@(_typed + 1)] = nil;
+        _typed++;
+        next();
+    }
+}
+
+// The island while nothing is being recorded and dictations are in work: what the newest of them is going
+// through, and "+N" for the ones before it.
+- (void)showWork {
+    _island.behind = _jobs - 1;
+    if (_jobs - _tidying > 0) [_island show:IslandTranscribing message:nil levelSource:nil];
+    else [_island show:IslandTidying message:L(@"Claude is tidying…", @"Claude приводит в порядок…") levelSource:nil];
+}
+
+// A dictation finished its way while the next one is being recorded: the "+N" on the island goes down.
+- (void)recountWhileRecording {
+    if (_dState == DLocked || (_dState == DHolding && _island.visible)) [self showRecordingIsland:_dState == DLocked ? IslandLocked : IslandRecording];
+}
+
 - (void)showRecordingIsland:(IslandMode)mode {
+    _island.behind = _jobs;  // every dictation still in work was spoken before this one
     DictationRecorder *rec = _dictation;
     [_island show:mode message:nil levelSource:^float { return rec.level; }];
 }
@@ -2954,7 +3083,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
 // What the island shows when no recording is running.
 - (void)islandToRest {
     if (_noticeLive) { [self showNotice]; return; }  // a text still waits for its button: that comes before everything else
-    if (_jobs > 0) [_island show:IslandTranscribing message:nil levelSource:nil];
+    if (_jobs > 0) [self showWork];
     else [_island hideAfter:0];
 }
 
@@ -3020,14 +3149,17 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
         return;
     }
     _jobs++;
-    [_island show:IslandTranscribing message:nil levelSource:nil];
+    NSUInteger number = ++_spoken;
+    [self showWork];
     [_transcriber transcribe:wav.path completion:^(NSString *text, NSString *error) {
         self->_jobs--;
         [NSFileManager.defaultManager removeItemAtURL:wav error:nil];
         Log(@"dictation: %lu chars in %.1fs%@", (unsigned long)text.length, [[NSDate date] timeIntervalSinceDate:sentAt], error ? [@", error: " stringByAppendingString:error] : @"");
         BOOL recordingNow = self->_dState != DIdle;  // a new phrase is already being spoken
         if (error || text.length == 0) {
+            [self inTurn:number do:^{}];
             if (!recordingNow) [self islandSay:error ?: L(@"Didn't catch that", @"Не расслышал") for:error ? 2.5 : 1.2];
+            else [self recountWhileRecording];
             [self demoFinish:error ? [@"ERROR: " stringByAppendingString:error] : @""];
             return;
         }
@@ -3035,31 +3167,44 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
         self->_copyLastItem.hidden = NO;
         HistoryEntry *entry = DemoDictation() ? nil : [self remember:text];
         if (DemoDictation()) {
+            [self inTurn:number do:^{}];
             [self demoFinish:text];
         } else if (automatic) {
+            [self inTurn:number do:^{}];
             [self copyLast];
             if (!recordingNow) [self islandSay:L(@"Stopped — the text is on the clipboard", @"Остановил запись — текст в буфере обмена") for:4];
+            else [self recountWhileRecording];
             return;
         } else if (NormalizeAlways()) {
             // The switch in Setup is on: the text is typed once, already tidy. If Claude Code does not
             // answer, the words go in as they were spoken — nothing is ever lost.
             self->_jobs++;
+            self->_tidying++;
             NSDate *askedAt = [NSDate date];
-            if (!recordingNow) [self->_island show:IslandMessage message:L(@"Claude is tidying…", @"Claude приводит в порядок…") levelSource:nil];
+            if (!recordingNow) [self showWork];
             TidyWithClaude(text, MyWords(), ^(NSString *tidy) {
-                self->_jobs--;
                 Log(@"dictation: Claude Code %@ in %.1fs", tidy ? [NSString stringWithFormat:@"gave %lu chars for %lu", (unsigned long)tidy.length, (unsigned long)text.length] : @"did not answer, typing the words as spoken", [[NSDate date] timeIntervalSinceDate:askedAt]);
-                if (tidy) { self->_lastText = tidy; entry.text = tidy; [self->_history reload]; }
-                if (![self type:tidy ?: text into:target]) return;
-                if (self->_dState != DIdle) return;
-                PlayDone();
-                if (tidy) [self islandToRest];
-                else [self islandSay:L(@"Claude did not answer — typed as spoken", @"Claude не ответил — вставил как сказано") for:2.5];
+                if (tidy) { entry.text = tidy; [self->_history reload]; }
+                [self inTurn:number do:^{
+                    self->_jobs--;
+                    self->_tidying--;
+                    self->_lastText = tidy ?: text;
+                    BOOL typed = [self type:tidy ?: text into:target];
+                    if (self->_dState != DIdle) { [self recountWhileRecording]; return; }
+                    if (!typed) return;  // the island holds the notice with its Copy button
+                    PlayDone();
+                    if (tidy) [self islandToRest];
+                    else [self islandSay:L(@"Claude did not answer — typed as spoken", @"Claude не ответил — вставил как сказано") for:2.5];
+                }];
             });
             return;
         } else {
-            if (![self type:text into:target]) return;
-            if (!recordingNow && ([self offerNormalize:text entry:entry] || [self offerCopy:text])) return;
+            __block BOOL typed = NO;
+            [self inTurn:number do:^{ typed = [self type:text into:target]; }];
+            // (Without Claude Code in the way a dictation is ready in the order it was spoken, so its turn is now.)
+            if (recordingNow) { [self recountWhileRecording]; return; }
+            if (!typed) return;
+            if ([self offerNormalize:text entry:entry] || [self offerCopy:text]) return;
         }
         if (!recordingNow) [self islandToRest];
     }];
@@ -3120,10 +3265,12 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
     _offerDirty = NO;
     _normalizing = YES;
     _jobs++;
-    [_island show:IslandMessage message:L(@"Claude is tidying…", @"Claude приводит в порядок…") levelSource:nil];
+    _tidying++;
+    [self showWork];
     NSDate *askedAt = [NSDate date];
     TidyWithClaude(raw, MyWords(), ^(NSString *tidy) {
         self->_jobs--;
+        self->_tidying--;
         self->_normalizing = NO;
         Log(@"dictation: Claude Code %@ in %.1fs", tidy ? [NSString stringWithFormat:@"gave %lu chars for %lu", (unsigned long)tidy.length, (unsigned long)raw.length] : @"did not answer", [[NSDate date] timeIntervalSinceDate:askedAt]);
         BOOL recordingNow = self->_dState != DIdle;
@@ -3279,6 +3426,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
 
 // Put the text on the clipboard, press ⌘V in the focused app, then give the clipboard back.
 - (void)paste:(NSString *)text {
+    _nextTurnAt = NSDate.timeIntervalSinceReferenceDate + 0.75;
     NSPasteboard *pb = NSPasteboard.generalPasteboard;
     NSMutableArray<NSDictionary<NSPasteboardType, NSData *> *> *saved = [NSMutableArray new];
     for (NSPasteboardItem *item in pb.pasteboardItems) {

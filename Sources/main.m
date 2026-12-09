@@ -524,18 +524,51 @@ static void CheckClaudeSignIn(void (^changed)(void)) {
 static BOOL ClaudeReady(void) { return ClaudePath() != nil && gClaudeSignIn != ClaudeSignedOut; }
 
 // Runs a shell command in a new Terminal window, where the person can see it and answer its questions.
-static void RunInTerminal(NSString *command) {
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"tynda-claude.command"];
-    NSString *script = [NSString stringWithFormat:@"#!/bin/bash\nclear\n%@\necho\necho 'Done. You can close this window and go back to Tynda.'\n", command];
-    [script writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0700} ofItemAtPath:path error:nil];
-    NSURL *terminal = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.apple.Terminal"];
-    [NSWorkspace.sharedWorkspace openURLs:@[[NSURL fileURLWithPath:path]] withApplicationAtURL:terminal
-                            configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
+// Installing Claude Code and signing in to it happen in the background, with no Terminal window: the
+// sign-in itself is a page in the browser, which Claude Code opens and then hears back from by itself.
+// The setup window shows what is going on meanwhile.
+static NSTask *gClaudeSetup;       // running now
+static BOOL gClaudeSetupFailed;    // the last try ended without a sign-in
+
+static void StartClaudeSetup(void (^changed)(void)) {
+    if (gClaudeSetup) return;
+    NSString *claude = ClaudePath();
+    NSTask *task = [NSTask new];
+    if (claude) {
+        task.executableURL = [NSURL fileURLWithPath:claude];
+        task.arguments = @[@"auth", @"login"];
+    } else {
+        task.executableURL = [NSURL fileURLWithPath:@"/bin/bash"];
+        task.arguments = @[@"-c", @"curl -fsSL https://claude.ai/install.sh | bash && exec \"$HOME/.local/bin/claude\" auth login"];
+    }
+    task.currentDirectoryURL = [NSURL fileURLWithPath:NSTemporaryDirectory()];
+    task.standardInput = task.standardOutput = task.standardError = [NSFileHandle fileHandleWithNullDevice];
+    task.terminationHandler = ^(NSTask *t) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (gClaudeSetup != t) return;
+            gClaudeSetup = nil;
+            gClaudeSetupFailed = t.terminationStatus != 0;
+            Log(@"setup: Claude Code %@ (status %d)", gClaudeSetupFailed ? @"was not signed in to" : @"sign-in finished", t.terminationStatus);
+            gClaudeSignIn = ClaudeSignInUnknown;  // ask again right away
+            if (changed) changed();
+        });
+    };
+    gClaudeSetupFailed = NO;
+    if (![task launchAndReturnError:nil]) { gClaudeSetupFailed = YES; if (changed) changed(); return; }
+    gClaudeSetup = task;
+    // A sign-in page left open and forgotten must not keep a process waiting for ever.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (gClaudeSetup == task) [task terminate];
+    });
+    if (changed) changed();
 }
 
-static NSString *ShellQuoted(NSString *s) {
-    return [NSString stringWithFormat:@"'%@'", [s stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+static void CancelClaudeSetup(void) {
+    NSTask *task = gClaudeSetup;
+    if (!task) return;
+    gClaudeSetup = nil;
+    gClaudeSetupFailed = NO;
+    [task terminate];
 }
 
 // The switch in the setup window: every dictation goes through Claude Code before it is typed.
@@ -1628,12 +1661,16 @@ static const CGFloat kSetupW = 560, kSetupPad = 34, kRowH = 58, kRowGap = 8, kBu
 
     CheckClaudeSignIn(^{ [self refresh]; });
     BOOL found = ClaudePath() != nil, claude = ClaudeReady(), always = NormalizeAlways();
-    [self set:_claude ok:claude busy:NO
-       detail:!found ? L(@"Needs Claude Code on this Mac, signed in.", @"Нужен Claude Code на этом Mac, со входом в аккаунт.")
-              : !claude ? L(@"Claude Code is here. Sign in once, in Terminal.", @"Claude Code есть. Войди один раз, в Терминале.")
+    BOOL working = gClaudeSetup != nil && !claude;
+    [self set:_claude ok:claude busy:working
+       detail:working ? (found ? L(@"Finish signing in on the page that opened in your browser.", @"Заверши вход на странице, которая открылась в браузере.")
+                               : L(@"Installing Claude Code — then a sign-in page opens in your browser.", @"Устанавливаю Claude Code — затем в браузере откроется страница входа."))
+              : gClaudeSetupFailed && !claude ? L(@"The sign-in was not finished. Try again.", @"Вход не завершён. Попробуй ещё раз.")
+              : !found ? L(@"Needs Claude Code on this Mac, signed in.", @"Нужен Claude Code на этом Mac, со входом в аккаунт.")
+              : !claude ? L(@"Claude Code is here. Sign in once, in your browser.", @"Claude Code есть. Войди один раз, в браузере.")
               : always ? L(@"Always: every dictation is tidied before it is typed, a few seconds longer.", @"Всегда: каждая диктовка приводится в порядок перед вставкой, на несколько секунд дольше.")
                        : L(@"On request: the island offers Normalize after a dictation. Switch on for always.", @"По запросу: островок предлагает Normalize после диктовки. Включи, чтобы всегда.")
-       button:!found ? L(@"Install", @"Установить") : L(@"Sign in", @"Войти")];
+       button:working ? L(@"Cancel", @"Отмена") : !found ? L(@"Install", @"Установить") : L(@"Sign in", @"Войти")];
     _normalizeAlways.hidden = !claude;
     _normalizeAlways.state = always ? NSControlStateValueOn : NSControlStateValueOff;
     if (claude) _claude.detail.frame = NSMakeRect(54, kDetailY, kSetupW - 2 * kSetupPad - 54 - 16 - 42 - 14, kDetailH);
@@ -1836,10 +1873,15 @@ static const CGFloat kSetupW = 560, kSetupPad = 34, kRowH = 58, kRowGap = 8, kBu
 
 // No Claude Code: Anthropic's own installer, then the sign-in. Claude Code without a sign-in: just the sign-in.
 - (void)claudeAction {
-    NSString *claude = ClaudePath();
-    Log(@"setup: %@ Claude Code in Terminal", claude ? @"signing in to" : @"installing");
-    RunInTerminal(claude ? [NSString stringWithFormat:@"%@ auth login", ShellQuoted(claude)]
-                         : @"curl -fsSL https://claude.ai/install.sh | bash && \"$HOME/.local/bin/claude\" auth login");
+    if (gClaudeSetup) {
+        Log(@"setup: Claude Code sign-in cancelled");
+        CancelClaudeSetup();
+    } else {
+        Log(@"setup: %@ Claude Code", ClaudePath() ? @"signing in to" : @"installing");
+        __weak Onboarding *weakSelf = self;
+        StartClaudeSetup(^{ [weakSelf refresh]; });
+    }
+    [self refresh];
 }
 
 - (void)normalizeAlwaysAction {
@@ -2173,6 +2215,8 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     NSString *_noticeText;      // the text that could not be typed and waits in the island for its button
     BOOL _noticeLive;
     NSUInteger _noticeGen;
+    NSString *_copyText;        // the dictation behind the island's Copy button
+    NSUInteger _copyGen;
     NSMenuItem *_updateItem;
     NSURL *_updateURL;       // the release page, the way out when Tynda cannot update itself
     NSURL *_updateImage;     // the disk image of the newest release
@@ -2671,6 +2715,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
             _offerGen++;
             _noticeLive = NO;  // and so does a notice; its text stays in the list of dictations
             _noticeGen++;
+            _copyGen++;
             _dState = DHolding;
             _fnDownT = t;
             _fnDownAt = [NSDate date];
@@ -2870,7 +2915,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
             return;
         } else {
             if (![self type:text into:target]) return;
-            if (!recordingNow && [self offerNormalize:text entry:entry]) return;
+            if (!recordingNow && ([self offerNormalize:text entry:entry] || [self offerCopy:text])) return;
         }
         if (!recordingNow) [self islandToRest];
     }];
@@ -3030,6 +3075,37 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
     __weak AppDelegate *weakSelf = self;
     [_island notice:L(@"The cursor moved — not typed", @"Курсор ушёл — текст не вставлен") button:L(@"Copy", @"Скопировать")
              action:^{ [weakSelf copyNotice]; } history:^{ [weakSelf showHistory]; }];
+}
+
+// Tynda cannot see whether the text really landed: the cursor may have been in no field at all, and the
+// app in front tells nothing about it. So where the island has no Normalize button to turn into, it stays
+// for a few seconds as a Copy button with the clock next to it: the dictation just made is one click away.
+// Switch it off with: defaults write app.tynda.mac copyOffer -bool NO
+- (BOOL)offerCopy:(NSString *)text {
+    id wanted = [NSUserDefaults.standardUserDefaults objectForKey:@"copyOffer"];
+    if ((wanted && ![wanted boolValue]) || _dState != DIdle) return NO;
+    _copyText = text;
+    NSUInteger gen = ++_copyGen;
+    __weak AppDelegate *weakSelf = self;
+    [_island offer:L(@"Copy", @"Скопировать") action:^{ [weakSelf copyOffered:gen]; } history:^{ [weakSelf showHistory]; }];
+    [self expireCopy:gen after:6];
+    return YES;
+}
+
+- (void)expireCopy:(NSUInteger)gen after:(NSTimeInterval)seconds {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (gen != self->_copyGen) return;
+        if (self->_island.hovered) { [self expireCopy:gen after:1.5]; return; }
+        self->_copyGen++;
+        if (self->_dState == DIdle && !self->_offerLive) [self islandToRest];
+    });
+}
+
+- (void)copyOffered:(NSUInteger)gen {
+    if (gen != _copyGen) return;
+    _copyGen++;
+    CopyToClipboard(_copyText);
+    if (_dState == DIdle) [self islandSay:L(@"Copied — ⌘V", @"Скопировано — ⌘V") for:1.6];
 }
 
 // The notice waits twenty seconds, and longer while the pointer rests on it. Clicks and typing elsewhere do

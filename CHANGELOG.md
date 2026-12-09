@@ -6,6 +6,17 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-12-09
+
+### Fixed
+
+- **A long dictation is no longer thrown away.** Tynda gave the speech engine two minutes for any
+  recording. Recognising takes about a quarter of the time the speech took, so a dictation longer than
+  about seven minutes ran out of time, the island said "Transcription took too long" and the text was
+  gone. The wait now grows with the recording (fifteen minutes of speech were recognised in 3 min 38 s on
+  an M1 Pro). The same for Normalize: Claude gets more than 45 seconds when the text is long, instead of
+  the text being typed untidied.
+
 ## [0.9.1] — 2026-12-09
 
 ### Fixed
@@ -345,6 +356,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.9.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.2
 [0.9.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.0
 [0.8.4]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.4

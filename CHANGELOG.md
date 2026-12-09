@@ -6,6 +6,27 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-10
+
+### Fixed
+
+- **Speaking again while the previous dictation is still being worked on no longer loses the new one.**
+  With "Normalize every dictation" on, Tynda typed the first text with its own ⌘V while you were already
+  holding the key for the second — and took that ⌘V for you pressing "the key + another key", which is how
+  a shortcut is told from a dictation. The new recording was silently cancelled. Tynda now knows its own
+  key presses.
+- **Dictations are typed in the order they were spoken.** A short second phrase used to be able to overtake
+  a long first one that was still with Claude. Two texts that are ready at the same moment are also typed
+  one after the other with a pause, so that the second is not pasted twice.
+
+### Changed
+
+- **The island says what is in work.** While Claude tidies, the island shows a small turning burst in
+  Claude's colour next to the words instead of bare text. When you start speaking before earlier dictations
+  are typed, the island shows the new recording and "+1" (or "+2") for the ones still on their way.
+- The island is as wide as what it says: short messages no longer sit in a long empty pill.
+- The island glides and dissolves from one state into the next, and rises into place when it appears.
+
 ## [0.9.0] — 2026-12-09
 
 ### Added
@@ -324,6 +345,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.9.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.0
 [0.8.4]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.4
 [0.8.3]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.3

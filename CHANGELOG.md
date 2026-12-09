@@ -6,6 +6,22 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-09
+
+### Added
+
+- **Accurate Kazakh, if you want it.** The speech model knows little Kazakh: on a test of read-aloud Kazakh
+  about one word in four came out wrong. The setup window's language menu now has **Accurate Kazakh —
+  download 1.6 GB**: a second model, the same one taught further on some 1,500 hours of Kazakh speech
+  ([shyngys879/kazakh-whisper-large-v3-turbo](https://huggingface.co/shyngys879/kazakh-whisper-large-v3-turbo),
+  Apache-2.0), which halves the wrong words (26% → 13% on the same test, 22% → 9% when Kazakh is the only
+  language chosen). It reads only the Kazakh parts of a phrase; Russian, English and every other language
+  go through the main model as before, and come out exactly as before. What it costs: another 1.6 GB on
+  disk and in memory, and Kazakh text without commas — that model writes no punctuation, so Tynda only adds
+  a capital letter at the start and a full stop at the end (Normalize puts the rest in). Nothing is
+  downloaded unless you ask; untick the item to remove the model. The download is pinned to one exact
+  version and checked against a fixed checksum, and only its numbers are read — nothing from it is run.
+
 ## [0.8.4] — 2026-12-09
 
 ### Fixed
@@ -308,6 +324,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.9.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.0
 [0.8.4]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.4
 [0.8.3]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.3
 [0.8.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.2

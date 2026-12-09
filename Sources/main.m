@@ -18,6 +18,11 @@ static NSURL *ScriptsDir(void) { return NSBundle.mainBundle.resourceURL; }
 static NSString *SupportDir(void) { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Tynda"]; }
 // Present while the app is installing its own engine: a half-built environment must not be taken for a ready one.
 static NSString *SetupMarker(void) { return [SupportDir() stringByAppendingPathComponent:@"setting-up"]; }
+// The optional second speech model, for Kazakh: see "The optional Kazakh model" further down.
+static NSString *KazakhModelDir(void) { return [SupportDir() stringByAppendingPathComponent:@"kazakh-model"]; }
+static BOOL KazakhModelInstalled(void) {
+    return [NSFileManager.defaultManager fileExistsAtPath:[KazakhModelDir() stringByAppendingPathComponent:@"weights.safetensors"]];
+}
 
 static NSString *PythonPath(void) {
     NSMutableArray<NSString *> *candidates = [NSMutableArray new];
@@ -375,6 +380,7 @@ static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's o
     NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
     env[@"TYNDA_LANGS"] = [ChosenLanguages() componentsJoinedByString:@","];
     env[@"TYNDA_WORDS"] = [MyWords() componentsJoinedByString:@"\n"];
+    if (KazakhModelInstalled() && [ChosenLanguages() containsObject:@"kk"]) env[@"TYNDA_KK_MODEL"] = KazakhModelDir();
     task.environment = env;
     NSPipe *inPipe = [NSPipe pipe], *outPipe = [NSPipe pipe];
     task.standardInput = inPipe;
@@ -605,6 +611,72 @@ static void CancelClaudeSetup(void) {
     gClaudeSetup = nil;
     gClaudeSetupFailed = NO;
     [task terminate];
+}
+
+#pragma mark - The optional Kazakh model
+
+// The main model knows little Kazakh: about one word in five comes out wrong. The same model taught further
+// on Kazakh speech gets it down to about one in eleven, but it is worse at every other language, so it is a
+// second model that reads only the Kazakh parts of a phrase. It is another 1.6 GB on disk and in memory,
+// which is why nobody gets it without asking: "Accurate Kazakh" in the language menu.
+// kazakh_model.py downloads it, checks it and puts it into the engine's form.
+static const double kKazakhBytes = 1.62e9;
+static NSTask *gKazakhSetup;       // running now
+static BOOL gKazakhSetupFailed;    // the last try did not end with a model
+static NSMutableData *gKazakhOut;  // the script's "STAGE <name>" lines
+
+static void StartKazakhSetup(void (^changed)(void)) {
+    NSString *python = PythonPath();
+    NSString *script = [ScriptsDir() URLByAppendingPathComponent:@"kazakh_model.py"].path;
+    if (gKazakhSetup || !python || ![NSFileManager.defaultManager fileExistsAtPath:script]) return;
+    [NSFileManager.defaultManager createDirectoryAtPath:SupportDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:python];
+    task.arguments = @[script, KazakhModelDir()];
+    NSPipe *outPipe = [NSPipe pipe];
+    task.standardOutput = outPipe;
+    task.standardInput = task.standardError = [NSFileHandle fileHandleWithNullDevice];
+    NSMutableData *out = gKazakhOut = [NSMutableData new];
+    outPipe.fileHandleForReading.readabilityHandler = ^(NSFileHandle *h) {
+        NSData *d = h.availableData;
+        if (d.length == 0) { h.readabilityHandler = nil; return; }
+        dispatch_async(dispatch_get_main_queue(), ^{ [out appendData:d]; });
+    };
+    task.terminationHandler = ^(NSTask *t) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (gKazakhSetup != t) return;  // cancelled
+            gKazakhSetup = nil;
+            gKazakhSetupFailed = !KazakhModelInstalled();
+            Log(@"setup: the Kazakh model %@ (status %d)", gKazakhSetupFailed ? @"was not installed" : @"is installed", t.terminationStatus);
+            if (changed) changed();
+        });
+    };
+    gKazakhSetupFailed = NO;
+    if (![task launchAndReturnError:nil]) { gKazakhSetupFailed = YES; if (changed) changed(); return; }
+    Log(@"setup: downloading the Kazakh model");
+    gKazakhSetup = task;
+}
+
+// Stops a download in flight and removes the model and whatever was downloaded of it.
+static void RemoveKazakhModel(void) {
+    NSTask *task = gKazakhSetup;
+    gKazakhSetup = nil;
+    gKazakhSetupFailed = NO;
+    [task terminate];
+    [NSFileManager.defaultManager removeItemAtPath:KazakhModelDir() error:nil];
+    [NSFileManager.defaultManager removeItemAtPath:[KazakhModelDir() stringByAppendingString:@".part"] error:nil];
+}
+
+// A few words on where the download is, for the setup window and the language menu.
+static NSString *KazakhSetupLine(void) {
+    NSString *text = [[NSString alloc] initWithData:gKazakhOut ?: [NSData data] encoding:NSUTF8StringEncoding] ?: @"";
+    if ([text containsString:@"STAGE convert"] || [text containsString:@"STAGE check"])
+        return L(@"Kazakh model: almost ready…", @"казахская модель: почти готова…");
+    NSString *part = [KazakhModelDir() stringByAppendingString:@".part"];
+    unsigned long long bytes = 0;
+    for (NSString *name in [NSFileManager.defaultManager enumeratorAtPath:part])
+        bytes += [[NSFileManager.defaultManager attributesOfItemAtPath:[part stringByAppendingPathComponent:name] error:nil] fileSize];
+    return [NSString stringWithFormat:L(@"Kazakh model: %d%% of 1.6 GB", @"казахская модель: %d%% из 1,6 ГБ"), (int)MIN(99, bytes / kKazakhBytes * 100)];
 }
 
 // The switch in the setup window: every dictation goes through Claude Code before it is typed.
@@ -1667,9 +1739,13 @@ static const CGFloat kSetupW = 560, kSetupPad = 34, kRowH = 58, kRowGap = 8, kBu
     _fn.detail.frame = NSMakeRect(54, kDetailY, kSetupW - 2 * kSetupPad - 54 - 16 - kButtonW - 10, kDetailH);
 
     NSMutableArray *names = [NSMutableArray new];
-    for (NSString *code in ChosenLanguages()) [names addObject:LanguageName(code)];
-    [self mark:_lang state:StepDone];
-    _lang.detail.stringValue = [names componentsJoinedByString:@" · "];
+    for (NSString *code in ChosenLanguages())
+        [names addObject:[code isEqual:@"kk"] && KazakhModelInstalled() ? L(@"Kazakh, accurate", @"Kazakh, точный") : LanguageName(code)];
+    [self mark:_lang state:gKazakhSetup ? StepBusy : StepDone];
+    NSString *chosenLine = [names componentsJoinedByString:@" · "];
+    if (gKazakhSetup) chosenLine = [NSString stringWithFormat:@"%@ — %@", chosenLine, KazakhSetupLine()];
+    else if (gKazakhSetupFailed) chosenLine = [NSString stringWithFormat:@"%@ — %@", chosenLine, L(@"the Kazakh model did not download, try again", @"казахская модель не скачалась, попробуй ещё раз")];
+    _lang.detail.stringValue = chosenLine;
     _lang.button.hidden = NO;
     _lang.buttonLabel.stringValue = L(@"Change", @"Изменить");
     _lang.detail.frame = NSMakeRect(54, kDetailY, kSetupW - 2 * kSetupPad - 54 - 16 - kButtonW - 10, kDetailH);
@@ -1817,11 +1893,41 @@ static const CGFloat kSetupW = 560, kSetupPad = 34, kRowH = 58, kRowGap = 8, kBu
     NSMenuItem *head = [menu addItemWithTitle:L(@"Tynda listens for:", @"Tynda слушает:") action:nil keyEquivalent:@""];
     head.enabled = NO;
     for (NSString *code in chosen) [self addLanguage:code to:menu checked:YES];
+    if ([chosen containsObject:@"kk"] && PythonPath()) {
+        // The optional second model: see "The optional Kazakh model" above.
+        [menu addItem:NSMenuItem.separatorItem];
+        BOOL have = KazakhModelInstalled();
+        NSString *title = gKazakhSetup ? [NSString stringWithFormat:L(@"Stop downloading (%@)", @"Остановить загрузку (%@)"), KazakhSetupLine()]
+                        : have ? L(@"Accurate Kazakh", @"Точный казахский")
+                               : L(@"Accurate Kazakh — download 1.6 GB", @"Точный казахский — скачать 1,6 ГБ");
+        NSMenuItem *kazakh = [menu addItemWithTitle:title action:@selector(kazakhAction) keyEquivalent:@""];
+        kazakh.target = self;
+        kazakh.state = have ? NSControlStateValueOn : NSControlStateValueOff;
+        kazakh.toolTip = L(@"A second speech model for Kazakh: about half as many wrong words. It writes Kazakh without commas and takes another 1.6 GB of disk and memory. Untick to remove it.",
+                           @"Вторая модель для казахского: примерно вдвое меньше неверных слов. Пишет казахский без запятых и занимает ещё 1,6 ГБ на диске и в памяти. Сними галочку, чтобы удалить.");
+    }
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *more = [menu addItemWithTitle:L(@"Add a language:", @"Добавить язык:") action:nil keyEquivalent:@""];
     more.enabled = NO;
     for (NSArray<NSString *> *l in AllLanguages()) if (![chosen containsObject:l[0]]) [self addLanguage:l[0] to:menu checked:NO];
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, _lang.button.bounds.size.height + 4) inView:_lang.button];
+}
+
+// Download the Kazakh model; or, when it is here or on its way, remove it.
+- (void)kazakhAction {
+    if (gKazakhSetup || KazakhModelInstalled()) {
+        Log(@"setup: the Kazakh model is %@", gKazakhSetup ? @"no longer wanted, download stopped" : @"removed");
+        RemoveKazakhModel();
+        if (self.languagesChanged) self.languagesChanged();  // the engine lets go of it
+    } else {
+        __weak Onboarding *weakSelf = self;
+        StartKazakhSetup(^{
+            Onboarding *me = weakSelf;
+            if (KazakhModelInstalled() && me.languagesChanged) me.languagesChanged();  // the engine picks it up
+            [me refresh];
+        });
+    }
+    [self refresh];
 }
 
 - (void)addLanguage:(NSString *)code to:(NSMenu *)menu checked:(BOOL)checked {

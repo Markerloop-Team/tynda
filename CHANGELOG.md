@@ -6,6 +6,24 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.8.4] — 2026-12-09
+
+### Fixed
+
+- **Wireless headsets: dictation that worked every other time, and "The microphone is silent" while it was
+  not.** A wireless headset (and an iPhone used as the microphone) switches over to its microphone only when
+  a recording starts, gives silence for a second or two, and the sound hardware changes under the running
+  recording — which stopped it. Tynda now starts the microphone again when that happens before anything
+  was said, tries a second time when the microphone is not there at the first try, and says "The microphone
+  is silent" only after two and a half seconds of exact silence instead of one.
+- The log now names the microphone a dictation was recorded from, and says when the sound hardware changed.
+
+### Not tested yet
+
+- With a real wireless headset: the fix follows from how such headsets behave, and was tried by imitating
+  the change on the built-in microphone. If a headset still fails, `~/Library/Logs/Tynda.log` shows what
+  happened; please send it.
+
 ## [0.8.3] — 2026-12-09
 
 ### Fixed
@@ -290,6 +308,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.8.4]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.4
 [0.8.3]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.3
 [0.8.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.2
 [0.8.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.8.1

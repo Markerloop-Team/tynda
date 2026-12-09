@@ -6,6 +6,15 @@ behaviour; the notes always say so.
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-12-09
+
+### Fixed
+
+- **A dictation held while the previous one is typed is no longer cut short.** When Tynda typed the first
+  text with its own ⌘V, macOS stopped reporting the dictation key as held. A safety net that looks for a
+  missed key release believed it and ended the second recording on the spot: the island left the wave,
+  and only what had been said so far was typed. Tynda no longer trusts that report after its own paste.
+
 ## [0.9.2] — 2026-12-09
 
 ### Fixed
@@ -356,6 +365,7 @@ The first public release. Early alpha: it works on its author's Mac and has not 
 - Apple silicon and macOS 14 or newer only.
 
 [Unreleased]: https://github.com/Markerloop-Team/tynda/compare/v0.7.0...HEAD
+[0.9.3]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.3
 [0.9.2]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.2
 [0.9.1]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Markerloop-Team/tynda/releases/tag/v0.9.0

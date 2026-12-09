@@ -355,7 +355,7 @@ static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's o
 @property(nonatomic, copy) void (^onReady)(void);
 - (void)start;
 - (void)restart;  // picks up a changed list of languages
-- (void)transcribe:(NSString *)path completion:(void (^)(NSString *text, NSString *error))done;
+- (void)transcribe:(NSString *)path seconds:(NSTimeInterval)seconds completion:(void (^)(NSString *text, NSString *error))done;  // seconds: how long the recording is
 @end
 
 @implementation Transcriber {
@@ -479,14 +479,20 @@ static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's o
     NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:@{@"path": _current[@"path"]} options:0 error:nil] mutableCopy];
     [line appendBytes:"\n" length:1];
     @try { [_stdin writeData:line]; } @catch (NSException *e) { [self answer:nil error:L(@"The transcription engine is unavailable", @"Движок расшифровки недоступен")]; return; }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (self->_token == token && self->_current) [self answer:nil error:L(@"Transcription took too long", @"Расшифровка заняла слишком долго")];
+    // Recognising takes about a third of the time the speech took. The wait is cut off only when something
+    // is clearly stuck: two minutes for a phrase, and for a long recording its own length and a half more.
+    // (A flat two minutes used to throw away any dictation longer than about seven.)
+    NSTimeInterval limit = MAX(120, [_current[@"seconds"] doubleValue] * 1.5 + 60);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(limit * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self->_token != token || !self->_current) return;
+        [self answer:nil error:L(@"Transcription took too long", @"Расшифровка заняла слишком долго")];
+        [self restart];  // the engine is still on that phrase: its late answer must not be taken for the next one's
     });
 }
 
-- (void)transcribe:(NSString *)path completion:(void (^)(NSString *, NSString *))done {
+- (void)transcribe:(NSString *)path seconds:(NSTimeInterval)seconds completion:(void (^)(NSString *, NSString *))done {
     if (!_queue) _queue = [NSMutableArray new];
-    [_queue addObject:[@{@"path": path, @"done": [done copy]} mutableCopy]];
+    [_queue addObject:[@{@"path": path, @"seconds": @(seconds), @"done": [done copy]} mutableCopy]];
     [self pump];
 }
 @end
@@ -764,7 +770,10 @@ static void TidyWithClaude(NSString *raw, NSArray<NSString *> *words, void (^don
     // The text travels on standard input, so it never shows up in the list of running programs.
     [inPipe.fileHandleForWriting writeData:[[NSString stringWithFormat:@"<dictation>\n%@\n</dictation>", raw] dataUsingEncoding:NSUTF8StringEncoding]];
     [inPipe.fileHandleForWriting closeFile];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    // 45 seconds is plenty for a message; a quarter of an hour of speech is some ten thousand characters,
+    // and Claude Code needs minutes to write that much back.
+    NSTimeInterval limit = 45 + raw.length / 40.0;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(limit * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (answered) return;
         [task terminate];
         finish(nil);
@@ -3151,7 +3160,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
     _jobs++;
     NSUInteger number = ++_spoken;
     [self showWork];
-    [_transcriber transcribe:wav.path completion:^(NSString *text, NSString *error) {
+    [_transcriber transcribe:wav.path seconds:duration completion:^(NSString *text, NSString *error) {
         self->_jobs--;
         [NSFileManager.defaultManager removeItemAtURL:wav error:nil];
         Log(@"dictation: %lu chars in %.1fs%@", (unsigned long)text.length, [[NSDate date] timeIntervalSinceDate:sentAt], error ? [@", error: " stringByAppendingString:error] : @"");

@@ -2438,6 +2438,9 @@ static CGEventRef TapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
     // must not land before a long first one.
     NSUInteger _spoken, _typed;
     NSMutableDictionary<NSNumber *, void (^)(void)> *_turns;
+    // Tynda's own ⌘V makes the system forget that fn is held: after it the keyboard "says" the key is up while
+    // the finger is still on it. Until the key really changes, that answer is not asked for.
+    BOOL _keyStateStale;
     NSTimeInterval _nextTurnAt;  // not before the previous paste has gone through and the clipboard is put back
     BOOL _turnPending;
     NSUInteger _wavCounter;
@@ -2909,6 +2912,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
 }
 
 - (void)fnPressed:(NSTimeInterval)t {
+    _keyStateStale = NO;  // a real press: the keyboard's own answer is good again
     switch (_dState) {
         case DIdle: {
             if (![self dictationEnabled]) return;
@@ -3075,7 +3079,9 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
         CGEventFlags flag = HotkeyFlag(gHotkey);
         BOOL physicallyDown = flag ? (CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) & flag) != 0
                                    : CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, gHotkey);
-        if (!physicallyDown && [now timeIntervalSinceDate:_fnDownAt] > kSlowTapMax + 0.25) {
+        // With that answer unusable, a release that also got lost is caught by silence instead.
+        BOOL released = _keyStateStale ? [now timeIntervalSinceDate:_lastVoiceAt] > kSilenceStop : !physicallyDown;
+        if (released && [now timeIntervalSinceDate:_fnDownAt] > kSlowTapMax + 0.25) {
             Log(@"dictation: fn release was missed, finishing");
             _fnDown = NO;
             [self finishDictation:NO];
@@ -3436,6 +3442,7 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
 // Put the text on the clipboard, press ⌘V in the focused app, then give the clipboard back.
 - (void)paste:(NSString *)text {
     _nextTurnAt = NSDate.timeIntervalSinceReferenceDate + 0.75;
+    if (_dState == DHolding) _keyStateStale = YES;  // an earlier dictation is typed while the key is held for the next one
     NSPasteboard *pb = NSPasteboard.generalPasteboard;
     NSMutableArray<NSDictionary<NSPasteboardType, NSData *> *> *saved = [NSMutableArray new];
     for (NSPasteboardItem *item in pb.pasteboardItems) {

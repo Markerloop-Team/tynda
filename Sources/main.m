@@ -192,10 +192,13 @@ static NSArray<NSString *> *ChosenLanguages(void) {
 
 #pragma mark - Dictation: microphone into memory, with a live level for the waveform
 
+static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's own noise
+
 @interface DictationRecorder : NSObject
 @property(atomic) float level;      // 0…1, smoothed for drawing
 @property(atomic) float peakLevel;  // loudest moment of this recording
 @property(atomic) float rawPeak;    // the largest sample so far; a microphone that is switched off gives exact silence
+@property(atomic, strong) NSDate *listeningSince;  // when the microphone last began to deliver; nil until it has
 - (void)startWithFailure:(void (^)(NSError *error))failed;  // returns at once; `failed` comes on the main queue
 - (NSTimeInterval)stopAndWriteWAV:(NSURL *)url;  // returns the duration in seconds
 - (void)cancel;
@@ -206,6 +209,7 @@ static NSArray<NSString *> *ChosenLanguages(void) {
     NSMutableData *_samples;  // float32 mono
     double _sampleRate;
     dispatch_queue_t _queue;  // starting the microphone takes 0.1–0.3 s; keep that off the main thread
+    id _changeObserver;
 }
 
 - (instancetype)init {
@@ -217,10 +221,34 @@ static NSArray<NSString *> *ChosenLanguages(void) {
     self.level = 0;
     self.peakLevel = 0;
     self.rawPeak = 0;
+    self.listeningSince = nil;
     dispatch_async(_queue, ^{
         NSError *err = nil;
+        if ([self startNow:&err]) return;
+        // A wireless headset that is just switching to its microphone answers "no microphone" for a moment.
+        // One more try before saying so.
+        Log(@"dictation: the microphone did not start (%@), trying once more", err.localizedDescription);
+        usleep(600000);
+        err = nil;
         if (![self startNow:&err]) dispatch_async(dispatch_get_main_queue(), ^{ failed(err); });
     });
+}
+
+// The sound hardware changed under a running recording: a wireless headset switched from music to its
+// microphone, or something was plugged in. The engine stops by itself when that happens, and what follows
+// would be silence. If nothing but silence was recorded so far, start again on the new hardware — the
+// phrase has only just begun. If speech is already on record, it is kept as it is.
+- (void)hardwareChanged:(AVAudioEngine *)engine {
+    if (engine != _engine || !_samples) return;
+    BOOL silentSoFar = self.rawPeak < kDeadMic;
+    Log(@"dictation: the sound hardware changed while recording, %@", silentSoFar ? @"starting the microphone again" : @"keeping what is recorded");
+    if (!silentSoFar) return;
+    [self cancelNow];
+    NSError *err = nil;
+    if ([self startNow:&err]) return;
+    usleep(600000);
+    err = nil;
+    if (![self startNow:&err]) Log(@"dictation: the microphone did not start again: %@", err.localizedDescription);
 }
 
 - (void)cancel {
@@ -271,11 +299,19 @@ static NSArray<NSString *> *ChosenLanguages(void) {
         _engine = nil;
         return NO;
     }
+    AVAudioEngine *engine = _engine;
+    dispatch_queue_t queue = _queue;
+    _changeObserver = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:engine queue:nil usingBlock:^(NSNotification *note) {
+        dispatch_async(queue, ^{ [weakSelf hardwareChanged:engine]; });
+    }];
+    self.listeningSince = [NSDate date];
+    Log(@"dictation: microphone \"%@\" at %.0f Hz", [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio].localizedName ?: @"?", fmt.sampleRate);
     return YES;
 }
 
 - (void)cancelNow {
     if (!_engine) return;
+    if (_changeObserver) { [NSNotificationCenter.defaultCenter removeObserver:_changeObserver]; _changeObserver = nil; }
     [_engine.inputNode removeTapOnBus:0];
     [_engine stop];
     _engine = nil;
@@ -785,7 +821,6 @@ static const double kModelBytes = 1.62e9;  // whisper-large-v3-turbo, to show ho
 #pragma mark - Dictation: the black island with the waveform
 
 // IslandOffer: the island as a button — Tynda's mark and a word ("Normalize") — that can be clicked.
-static const float kDeadMic = 0.0001f;  // -80 dB: below any real microphone's own noise
 
 typedef NS_ENUM(NSInteger, IslandMode) { IslandRecording, IslandLocked, IslandTranscribing, IslandMessage, IslandOffer, IslandProblem, IslandNotice };
 
@@ -2783,7 +2818,10 @@ static NSString *UpdateSignatureProblem(NSString *app, NSString *team) {
     if (_dictation.level > 0.12) _lastVoiceAt = now;
     // A microphone that is switched off (a closed lid, a muted headset) gives exact silence. Say it while
     // the key is still held, instead of a flat wave that looks like listening.
-    if (!_saidSilent && (_dState == DHolding || _dState == DLocked) && [now timeIntervalSinceDate:_recStartedAt] > 1.0 && _dictation.rawPeak < kDeadMic) {
+    // Counted from the moment the microphone began to deliver, and not at once: a wireless headset (or an
+    // iPhone used as the microphone) gives exact silence for its first second or two while it wakes up.
+    NSDate *listening = _dictation.listeningSince;
+    if (!_saidSilent && (_dState == DHolding || _dState == DLocked) && listening && [now timeIntervalSinceDate:listening] > 2.5 && _dictation.rawPeak < kDeadMic) {
         _saidSilent = YES;
         Log(@"dictation: problem shown — the microphone gives no sound");
         [_island problem:L(@"The microphone is silent — check Sound → Input", @"Микрофон молчит — проверь «Звук → Вход»") symbol:@"mic.slash.fill"];

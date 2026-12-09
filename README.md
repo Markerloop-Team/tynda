@@ -55,7 +55,7 @@ Tynda starts with the languages of the keyboard layouts on your Mac, plus Kazakh
 
 ### Download
 
-1. Download **[Tynda-0.8.3.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.3/Tynda-0.8.3.dmg)** (20 MB), open it and drag Tynda into Applications.
+1. Download **[Tynda-0.8.4.dmg](https://github.com/Markerloop-Team/tynda/releases/download/v0.8.4/Tynda-0.8.4.dmg)** (20 MB), open it and drag Tynda into Applications.
 2. Open Tynda from Applications. It is signed with an Apple Developer ID and notarised by Apple, so macOS only asks once whether to open an app downloaded from the internet: click **Open**.
 3. Tynda installs its speech engine and downloads the model by itself — about 3 GB, a few minutes. The setup window shows how far it is.
 

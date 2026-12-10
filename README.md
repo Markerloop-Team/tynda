@@ -10,11 +10,11 @@
 
 Free to use, open source, MIT. Pull requests are welcome — see [Contributing](#contributing).
 
-> **Early alpha.** Tynda is new and has been used on one Mac. The download is not signed with an Apple Developer ID yet, so macOS asks for an extra click. Expect rough edges and tell us about them.
+> **Early alpha.** Tynda is young and still changing quickly. The download is signed with an Apple Developer ID and notarised by Apple. If something goes wrong, tell us.
 
 ## How it works
 
-- **Hold fn** and talk. Let go — the text appears where your cursor is, about a second later.
+- **Hold fn** and talk. Let go — the text appears where your cursor is, a moment later.
 - **Double-tap fn** for hands-free. Talk as long as you like, press fn again to finish.
 - **Esc** throws it away.
 - **fn taken?** Pick another key in the setup window: Option, Control, the right Command or an F-key. Choose one you do not use for shortcuts.
